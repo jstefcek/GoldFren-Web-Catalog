@@ -5,7 +5,7 @@ const serverUrl = import.meta.env.VITE_API_URL;
 function brzdic_detail() {
   return (
     <div className="container mx-auto">
-      <Brzdice_Layout category="brzdic_detail" apiUrl={`${serverUrl}/api/goldfren/internal/brzdice/`} />
+      <Brzdice_Layout category="brzdic_detail" apiUrl={`${serverUrl}/api/goldfren/v2/brzdice/`} />
     </div>
   );
 }

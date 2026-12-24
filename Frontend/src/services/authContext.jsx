@@ -4,15 +4,18 @@ import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 
 const AuthContext = createContext();
+const sessionKeys = ["user_logged_in", "access_token", "session_data", "token_expire"];
 
 export function AuthProvider({ children }) {
   const [userInfo, setUserInfo] = useState(null);
+  const [initialized, setInitialized] = useState(false);
   const navigate = useNavigate();
   const logoutTimerRef = useRef(null);
   const { t } = useTranslation();
 
   const logout = (reason = "") => {
-    sessionStorage.clear();
+    clearTimeout(logoutTimerRef.current);
+    sessionKeys.forEach((key) => sessionStorage.removeItem(key));
     setUserInfo(null);
     window.dispatchEvent(new Event("userLoginChange"));
     
@@ -23,34 +26,21 @@ export function AuthProvider({ children }) {
       });
   };
 
-  const setupAutoLogout = () => {
-    const expire = parseInt(sessionStorage.getItem("token_expire"));
-    if (!expire || isNaN(expire)) return;
-
-    const now = Math.floor(Date.now() / 1000); // current time in seconds
-    const delay = (expire - now) * 1000;
-
-    // Clear any existing timeout to prevent multiple triggers
-    if (logoutTimerRef.current) {
-      clearTimeout(logoutTimerRef.current);
-    }
-
-    if (delay <= 0) {
-      logout(t("login_screen.session_expired"));
-    } else {
-      logoutTimerRef.current = setTimeout(() => {
-        logout(t("login_screen.session_expired"));
-      }, delay);
-    }
-  };
-
   const loadUser = () => {
+    clearTimeout(logoutTimerRef.current);
     const loggedIn = sessionStorage.getItem("user_logged_in") === "true";
     if (loggedIn) {
       const sessionDataRaw = sessionStorage.getItem("session_data");
       try {
         // Parse the session data and extract user information
         const sessionData = JSON.parse(sessionDataRaw);
+        const delay = sessionData?.expire * 1000 - Date.now();
+        if (!sessionData?.access || !sessionData.user?.isActive || !sessionData.user?.isInternal ||
+            typeof sessionData.user.canViewUsers !== "boolean" ||
+            !Number.isFinite(delay) || delay <= 0) {
+          logout(t("login_screen.session_expired"));
+          return;
+        }
         const firstname = sessionData?.user?.first_name || "User";
         const surname = sessionData?.user?.last_name || "";
         const username = sessionData?.user?.username || "";
@@ -64,16 +54,18 @@ export function AuthProvider({ children }) {
           isAdmin: sessionData?.user?.isAdmin || false,
           isActive: sessionData?.user?.isActive || false,
           isInternal: sessionData?.user?.isInternal || false,
-          access_token: sessionData?.access || null,
+          canViewUsers: sessionData.user.canViewUsers === true,
+          canAddUsers: sessionData.user.canAddUsers === true,
+          canChangeUsers: sessionData.user.canChangeUsers === true,
+          access_token: sessionData.access,
           raw: sessionData
         });
 
-        // Autologout when token expires
-        setupAutoLogout();
+        // Check the actual token expiration when the session timer fires.
+        logoutTimerRef.current = setTimeout(loadUser, Math.min(delay, 2 ** 31 - 1));
 
-      } catch (err) {
-        console.error("Failed to parse session data", err);
-        setUserInfo(null);
+      } catch {
+        logout(t("login_screen.session_expired"));
       }
     } else {
       setUserInfo(null);
@@ -82,6 +74,7 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     loadUser();
+    setInitialized(true);
 
     window.addEventListener("userLoginChange", loadUser);
 
@@ -94,7 +87,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ userInfo, logout }}>
+    <AuthContext.Provider value={{ userInfo, initialized, logout }}>
       {children}
     </AuthContext.Provider>
   );

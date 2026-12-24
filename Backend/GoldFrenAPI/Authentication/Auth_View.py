@@ -1,113 +1,144 @@
 import base64
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.response import Response
-from rest_framework.permissions import IsAdminUser
+import binascii
 import logging
-from rest_framework_simplejwt.views import TokenObtainPairView
-from rest_framework import status
-from .Auth_Serializers import GroupBasedTokenObtainPairSerializer, RegisterUserSerializer, ChangePasswordSerializer
-from rest_framework.permissions import IsAuthenticated
-from GoldFrenAPI.Authentication.Auth_Permissions import IsInternalUser
-from GoldFrenAPI.Authentication.Auth_Serializers import UserSerializer
-from django.contrib.auth.models import User, Group
-from rest_framework.throttling import ScopedRateThrottle
 
-class Login_View(TokenObtainPairView):
-    serializer_class = GroupBasedTokenObtainPairSerializer
+from django.contrib.auth.models import Group, User
+from django.db import DatabaseError, transaction
+from django.shortcuts import get_object_or_404
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle, UserRateThrottle
+from rest_framework.views import APIView
+from rest_framework_simplejwt.views import TokenViewBase
+
+from GoldFrenAPI.Authentication.Account_Queries import users_for_group
+from GoldFrenAPI.Authentication.Auth_Permissions import (
+    CanAccessUser, CanAddUsers, CanViewUsers, IsInternalUser,
+)
+from GoldFrenAPI.Authentication.Auth_Serializers import (
+    ChangePasswordSerializer, GroupBasedAccessTokenSerializer,
+    RegisterUserSerializer, UpdateUserSerializer, UserSerializer,
+)
+from goldfren.database import CORE_DB
+
+
+logger = logging.getLogger(__name__)
+
+
+class AccountWriteThrottle(UserRateThrottle):
+    """Limit account changes per authenticated caller."""
+
+    scope = "account_write"
+
+
+class Login_View(TokenViewBase):
+    """Accept the existing Basic login request and issue a bearer token."""
+
+    serializer_class = GroupBasedAccessTokenSerializer
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "login"
-    
+
     def post(self, request, *args, **kwargs):
-        logger = logging.getLogger(__name__)
-        auth_header = request.META.get('HTTP_AUTHORIZATION', '')
-        
-        error_response = Response( {'error': 'Unauthorized access attempt'},  status=status.HTTP_401_UNAUTHORIZED)
-        
-        # Check is Basic auth header is present
-        if not auth_header.startswith('Basic '):
-            logger.warning("Authentication attempt without Basic auth header")
+        """Decode Basic credentials and validate them through Django authentication."""
+        scheme, _, credentials = request.headers.get("Authorization", "").partition(" ")
+        error_response = Response({"error": "Unauthorized access attempt"}, status=status.HTTP_401_UNAUTHORIZED)
+        if scheme.lower() != "basic" or not credentials or len(credentials) > 8192:
             return error_response
-        
+
         try:
-            # Remove 'Basic ' prefix and decode credentials
-            base64_credentials = auth_header.split(' ')[1]
-            decoded_credentials = base64.b64decode(base64_credentials).decode('utf-8')
-            
-            # Verify if there is : separator in the decoded credentials
-            if ':' not in decoded_credentials:
-                logger.warning("Malformed credentials: missing separator")
-                return error_response
-            
-            # Gets username and password from decoded credentials
-            username, password = decoded_credentials.split(':', 1)
-            
-            # Validate that username and password are not empty
-            if not username or not password:
-                logger.warning("Empty username or password provided")
-                return error_response
-        
-        except (IndexError, base64.binascii.Error, UnicodeDecodeError) as e:
-            logger.exception(f"Error decoding credentials: {type(e).__name__}")
+            decoded = base64.b64decode(credentials, validate=True).decode("utf-8")
+        except (binascii.Error, ValueError):
             return error_response
-        
-        # Create a mutable copy of request.data and inject the credentials
-        request._full_data = {'username': username, 'password': password}
-        
-        return super().post(request, *args, **kwargs)
-    
-@api_view(['POST'])
-@permission_classes([IsAdminUser])
+        username, _, password = decoded.partition(":")
+        if not username or not password:
+            return error_response
+
+        serializer = self.get_serializer(data={"username": username, "password": password})
+        try:
+            serializer.is_valid(raise_exception=True)
+        except DatabaseError as error:
+            return account_database_error(error)
+        return Response(serializer.validated_data, headers={"Cache-Control": "no-store"})
+
+
+@api_view(["POST"])
+@permission_classes([CanAddUsers])
+@throttle_classes([AccountWriteThrottle])
 def Register_User(request):
-    """
-    Register a new user. Only accessible by staff or superusers.
-    """
-    serializer = RegisterUserSerializer(data=request.data)
-    
-    # Check if the serializer is valid
-    if serializer.is_valid():
+    """Create an account after checking the caller's account creation permission."""
+    serializer = RegisterUserSerializer(data=request.data, context={"request": request})
+    serializer.is_valid(raise_exception=True)
+    try:
         user = serializer.save()
-        return Response({"message": "User created successfully", "user_id": user.id}, status=status.HTTP_201_CREATED)
-    
-    # Return the errors if the serializer is not valid
-    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    except (DatabaseError, Group.DoesNotExist) as error:
+        return account_database_error(error)
+    return Response({"message": "User created successfully", "id": user.pk, "user_id": user.pk},
+                    status=status.HTTP_201_CREATED)
 
-@api_view(['POST'])
-@permission_classes([IsAuthenticated, IsInternalUser])  
+
+@api_view(["POST"])
+@permission_classes([IsInternalUser])
+@throttle_classes([AccountWriteThrottle])
 def change_user_password(request):
-    """
-    Allows an authenticated user to change their own password.
-    """
-    serializer = ChangePasswordSerializer(data=request.data, context={'request': request})
+    """Change the authenticated user's password while holding a lock on the account."""
+    try:
+        with transaction.atomic(using=CORE_DB):
+            user = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk, is_active=True)
+            serializer = ChangePasswordSerializer(data=request.data, context={"user": user})
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+    except DatabaseError as error:
+        return account_database_error(error)
+    return Response({"message": "Password changed successfully"})
 
-    if serializer.is_valid():
-        serializer.save()
-        return Response({"message": "Password changed successfully"}, status=status.HTTP_200_OK)
 
-    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+def account_database_error(error):
+    """Log the failure type and return a generic account service error."""
+    logger.error("Account operation failed", extra={"error_type": type(error).__name__})
+    return Response({"error": "Account service unavailable."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
-@api_view(['GET'])
-@permission_classes([IsAdminUser, IsAuthenticated])
+
+@api_view(["GET"])
+@permission_classes([CanViewUsers])
 def get_users(request):
-    """
-    Returns a list of all users with their details.
-    Optional query param 'group' can filter users by group name.
-    Example: group=Internal or group=External
-    """
-    # Get the group name from query params
-    group_name = request.query_params.get('group', None)
+    """Return the legacy account list with the same permissions as the versioned list."""
+    try:
+        users = users_for_group(request.query_params.get("group"), request.user.pk).order_by("pk")
+        return Response(UserSerializer(users, many=True).data, headers={"Cache-Control": "no-store"})
+    except DatabaseError as error:
+        return account_database_error(error)
 
-    # Check if group name is specified
-    if group_name:
+
+class UserDetailView(APIView):
+    """Read or update one account with method-specific permissions."""
+
+    permission_classes = [CanAccessUser]
+    throttle_classes = [AccountWriteThrottle]
+
+    def get(self, request, user_id):
+        """Return the user profile to an authorized account viewer."""
         try:
-            group = Group.objects.get(name=group_name)
-            users = User.objects.filter(groups=group)
-            
-            # Remove user that made request
-            users = users.exclude(id=request.user.id)
-        except Group.DoesNotExist:
-            return Response({"detail": f"Group '{group_name}' not found."}, status=status.HTTP_404_NOT_FOUND)
-    else:
-        users = User.objects.all()
+            user = get_object_or_404(User.objects.prefetch_related("groups"), pk=user_id)
+            return Response(UserSerializer(user).data, headers={"Cache-Control": "no-store"})
+        except DatabaseError as error:
+            return account_database_error(error)
 
-    serializer = UserSerializer(users, many=True)
-    return Response(serializer.data, status=status.HTTP_200_OK)
+    def patch(self, request, user_id):
+        """Apply allowed changes under an account lock."""
+        try:
+            with transaction.atomic(using=CORE_DB):
+                user = get_object_or_404(User.objects.select_for_update(), pk=user_id)
+                self.check_object_permissions(request, user)
+                serializer = UpdateUserSerializer(
+                    user, data=request.data, partial=True, context={"request": request},
+                )
+                serializer.is_valid(raise_exception=True)
+                serializer.save()
+                return Response(UserSerializer(user).data, headers={"Cache-Control": "no-store"})
+        except DatabaseError as error:
+            return account_database_error(error)
+
+    def put(self, request, user_id):
+        """Keep the dashboard's existing update method for partial profile changes."""
+        return self.patch(request, user_id)

@@ -14,7 +14,7 @@ export async function uploadImage(file, sortiment, file_type, componentId, acces
   formData.append('file_object', file);
 
   // Send request with data
-  const response = await fetch(`${serverUrl}/api/goldfren/internal/image/`, {
+  const response = await fetch(`${serverUrl}/api/goldfren/v2/image/`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${access_token}`,

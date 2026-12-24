@@ -1,78 +1,120 @@
 import os
-import io
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from xml.etree import ElementTree
+
 from django.conf import settings
-from django.core.files.uploadedfile import InMemoryUploadedFile
-from PIL import Image
+from PIL import Image, ImageOps
 
-def save_image_file(sortiment: str, file_object, file_type: str, component_id: str) -> str:
-    """Save an image or vector file to the server file system"""
-    # Validate file type
-    if file_type not in ['image', 'vector']:
-        raise ValueError("Invalid file type. Must be 'image' or 'vector'.")
+from Components.MySQL import catalog_cursor
+from GoldFrenAPI.Repositories.vehicles import PRODUCT_RELATIONS
 
-    # Gets sortiment
-    if not sortiment:
-        raise ValueError("Sortiment does not exist in the database.")
 
-    # Validate file file extension
-    file_ext = os.path.splitext(file_object.name)[1].lower()
-    if file_type == 'image':
-        if file_ext not in ['.jpg', '.jpeg', '.png']:
-            raise ValueError("Unsupported file extension for image")
-    elif file_type == 'vector':
-        if file_ext not in ['.svg', '.jpg', '.jpeg', '.png']:
-            raise ValueError("Unsupported file extension for vector")
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_IMAGE_PIXELS = 24_000_000
+IMAGE_FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG"}
+SVG_NAMESPACE = "{http://www.w3.org/2000/svg}"
+STATIC_SVG_ELEMENTS = frozenset("""
+    svg g defs style title desc metadata path line polyline polygon rect circle ellipse
+    clipPath mask linearGradient radialGradient stop pattern symbol use text tspan
+""".split())
+ElementTree.register_namespace("", SVG_NAMESPACE[1:-1])
+
+
+class InvalidUpload(ValueError):
+    """The uploaded file or its requested catalog destination is invalid."""
+
+
+class StaticSvgTreeBuilder(ElementTree.TreeBuilder):
+    """Parse SVG drawings without accepting declared document types."""
+
+    def doctype(self, name, pubid, system):
+        """Reject DTDs before the parser reads any declared entities."""
+        raise InvalidUpload("SVG document type declarations are unsupported.")
+
+
+def write_svg(upload, output):
+    """Validate a static SVG drawing and write it without processing instructions."""
+    try:
+        parser = ElementTree.XMLParser(target=StaticSvgTreeBuilder())
+        tree = ElementTree.parse(upload, parser=parser)
+    except ElementTree.ParseError as error:
+        raise InvalidUpload("Invalid SVG file.") from error
+
+    if tree.getroot().tag != SVG_NAMESPACE + "svg":
+        raise InvalidUpload("Expected an SVG document.")
+
+    for element in tree.iter():
+        if not element.tag.startswith(SVG_NAMESPACE) or element.tag[len(SVG_NAMESPACE):] not in STATIC_SVG_ELEMENTS:
+            raise InvalidUpload("Unsupported SVG element.")
+        for attribute, value in element.attrib.items():
+            name = attribute.rsplit("}", 1)[-1].lower()
+            if name.startswith("on") or name == "base" or (name == "href" and not value.startswith("#")):
+                raise InvalidUpload("Unsupported SVG attribute.")
+
+    tree.write(output, encoding="utf-8", xml_declaration=True)
+
+
+def write_raster(upload, output, image_format):
+    """Decode and optimize a PNG or JPEG with a bounded pixel count."""
+    try:
+        with Image.open(upload, formats=[image_format]) as image:
+            if image.width * image.height > MAX_IMAGE_PIXELS:
+                raise InvalidUpload("Image dimensions are too large.")
+            image = ImageOps.exif_transpose(image)
+    except (OSError, Image.DecompressionBombError) as error:
+        raise InvalidUpload("Invalid image file.") from error
+
+    if image_format == "JPEG":
+        image.convert("RGB").save(output, format=image_format, optimize=True, quality=75)
     else:
-        raise ValueError("Unsupported file type")
+        image.save(output, format=image_format, optimize=True)
 
-    # Use component_id as filename
-    filename = f"{component_id}{file_ext}"
-    
-    dir_path = os.path.join(settings.MEDIA_ROOT, sortiment, file_type)
-    file_path = os.path.join(dir_path, filename)
 
-    # Create the directory
-    os.makedirs(dir_path, exist_ok=True)
-    
-    # Remove existing file with different extension if it exists 
-    for existing_ext in ['.jpg', '.jpeg', '.png', '.svg']:
-        if existing_ext != file_ext:
-            existing_file = os.path.join(dir_path, f"{component_id}{existing_ext}")
-            if os.path.exists(existing_file):
-                os.remove(existing_file)
-    
-    # Optimize the file
-    file_object = optimize_image(file_object, file_ext)
-    
-    # Save as new file
-    with open(file_path, 'wb+') as file:
-        for chunk in file_object.chunks():
-            file.write(chunk)
+def save_image_file(sortiment, upload, file_type, component_id):
+    """Validate the catalog component and save its media to a predictable path."""
+    product = PRODUCT_RELATIONS.get(sortiment)
+    if product is None or file_type not in {"image", "vector"}:
+        raise InvalidUpload("Invalid product category or media type.")
+    if not isinstance(component_id, str) or not component_id.isascii() or not component_id.isdecimal():
+        raise InvalidUpload("Invalid component ID.")
+    if len(component_id) > 10 or not 1 <= int(component_id) <= 2**31 - 1:
+        raise InvalidUpload("Invalid component ID.")
+    component_id = int(component_id)
+    if not 0 < upload.size <= MAX_UPLOAD_BYTES:
+        raise InvalidUpload("File must be between 1 byte and 10 MiB.")
 
-    # Return the URL of the saved file
-    return f"{settings.MEDIA_URL}{sortiment}/{file_type}/{filename}"
+    extension = Path(upload.name).suffix.lower()
+    is_svg = extension == ".svg" and file_type == "vector"
+    if not is_svg and extension not in IMAGE_FORMATS:
+        raise InvalidUpload("Unsupported file extension.")
 
-def optimize_image(file_object, file_ext: str):
-    """Optimize file for optimal file size"""
-    file_ext = file_ext.removeprefix('.')
-    
-    # Check which file extension we are working with and optimize file
-    if file_ext == 'png':
-        image = Image.open(file_object)
-        output = io.BytesIO()
-        image.save(output, format='PNG', optimize=True, compress_level=7)
-        output.seek(0)
-        return InMemoryUploadedFile(output, 'ImageField', file_object.name, 'image/png', output.getvalue().__len__(), None)
-    
-    elif file_ext in ['jpg', 'jpeg']:
-        image = Image.open(file_object)
-        output = io.BytesIO()
-        image.save(output, format='JPEG', optimize=True, quality=75)
-        output.seek(0)
-        return InMemoryUploadedFile(output, 'ImageField', file_object.name, 'image/jpeg', output.getvalue().__len__(), None)
-    
-    # Do not optimize SVG files
-    elif file_ext == 'svg':
-        return file_object
-    
-    return file_object
+    table, _ = product
+    with catalog_cursor() as cursor:
+        cursor.execute(f"SELECT 1 FROM {table} WHERE kod = %s", (component_id,))
+        if cursor.fetchone() is None:
+            raise InvalidUpload("Component does not exist.")
+
+    root = Path(settings.MEDIA_ROOT).resolve()
+    directory = root / sortiment / file_type
+    if directory.resolve() != directory:
+        raise InvalidUpload("Invalid media directory.")
+    directory.mkdir(parents=True, exist_ok=True)
+    name = f"{component_id}{extension}"
+
+    # Preserve the old file until the new upload has been validated and written.
+    temporary_path = None
+    try:
+        with NamedTemporaryFile(dir=directory, prefix=".upload-", delete=False) as output:
+            temporary_path = Path(output.name)
+            if is_svg:
+                write_svg(upload, output)
+            else:
+                write_raster(upload, output, IMAGE_FORMATS[extension])
+        temporary_path.chmod(0o644)
+        os.replace(temporary_path, directory / name)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+    return f"{settings.MEDIA_URL}{sortiment}/{file_type}/{name}"

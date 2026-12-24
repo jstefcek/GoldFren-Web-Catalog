@@ -1,28 +1,10 @@
-// Enhanced input validation utilities
+// Check credentials for completeness before submitting them to the login endpoint.
 export const validateInput = (input, type) => {
   if (!input || typeof input !== 'string') return false;
-  
-  const sanitized = input.trim();
-  
   if (type === 'username') {
-    // More restrictive username validation
-    const usernameRegex = /^[a-zA-Z0-9._-]+$/;
-    return usernameRegex.test(sanitized) && 
-           sanitized.length >= 3 && 
-           sanitized.length <= 50 &&
-           !sanitized.includes('..') &&
-           !sanitized.startsWith('.') && 
-           !sanitized.endsWith('.');
+    return input.trim().length > 0;
   }
-  
-  if (type === 'password') {
-    // Enhanced password validation
-    return sanitized.length >= 8 && 
-           sanitized.length <= 128 &&
-           sanitized === input;
-  }
-  
-  return false;
+  return type === 'password';
 };
 
 // Security utilities
@@ -89,18 +71,12 @@ export const validateLoginForm = (username, password, t) => {
   
   if (!validateInput(username, 'username')) {
     errors.username = t("login_screen.invalid_username") || 
-      "Username must be 3-50 characters and contain only letters, numbers, dots, hyphens, or underscores.";
+      "Enter your username.";
   }
   
   if (!validateInput(password, 'password')) {
     errors.password = t("login_screen.invalid_password") || 
-      "Password must be 8-128 characters long.";
-  }
-  
-  // Additional security checks
-  if (username && password && username.toLowerCase() === password.toLowerCase()) {
-    errors.password = t("login_screen.password_username_same") || 
-      "Password cannot be the same as username.";
+      "Enter your password.";
   }
   
   return errors;

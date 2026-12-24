@@ -1,261 +1,143 @@
-import os, json
-from django.http import JsonResponse
-from rest_framework.decorators import api_view, permission_classes
+import logging
+import os
+
 from django.core.cache import cache
-from rest_framework.permissions import IsAuthenticated
-from django.http import JsonResponse, HttpResponseBadRequest
+from django.http import JsonResponse
+from rest_framework import serializers
+from rest_framework.decorators import api_view, permission_classes
+
 from GoldFrenAPI.Authentication.Auth_Permissions import IsInternalUser
 from GoldFrenAPI.Services.GA4_Service import (
-    get_home_page_metrics,
-    get_top_searched_manufacturers,
-    get_sessions_manual_source,
-    get_language_sessions,
-    get_top_view_pages,
-    get_web_stats_summary,
-    get_traffic_over_time,
+    get_device_engagment,
     get_engagment_quality,
-    get_device_engagment
+    get_home_page_metrics,
+    get_language_sessions,
+    get_sessions_manual_source,
+    get_top_searched_manufacturers,
+    get_top_view_pages,
+    get_traffic_over_time,
+    get_web_stats_summary,
 )
 
-# Cache timeout settings for home page
-CACHE_TIMEOUT_HOME = int(os.getenv("GA4_CACHE_TIMEOUT", 3600)) # 1 hour
-CACHE_TIMEOUT_METRICS = int(os.getenv("GA4_CACHE_TIMEOUT_METRICS", 300)) # 5 minutes
 
-@api_view(['GET'])
-@permission_classes([IsAuthenticated, IsInternalUser])
+logger = logging.getLogger(__name__)
+CACHE_TIMEOUT_HOME = int(os.getenv("GA4_CACHE_TIMEOUT", 3600))
+CACHE_TIMEOUT_METRICS = int(os.getenv("GA4_CACHE_TIMEOUT_METRICS", 300))
+
+
+class ReportPeriodSerializer(serializers.Serializer):
+    """Validate the reporting interval before sending a request to Google Analytics."""
+
+    days = serializers.IntegerField(min_value=1, max_value=366, default=30)
+
+
+class ReportLimitSerializer(ReportPeriodSerializer):
+    """Validate the result limit for ranked analytics reports."""
+
+    limit = serializers.IntegerField(min_value=1, max_value=100, default=10)
+
+
+def report_response(fetch, key, *, request=None, serializer_class=None):
+    """Return a cached analytics report or fetch it with validated parameters."""
+    params = {}
+    if serializer_class:
+        serializer = serializer_class(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        params = serializer.validated_data
+    timeout = CACHE_TIMEOUT_METRICS if serializer_class else CACHE_TIMEOUT_HOME
+    cache_key = key.format(**params)
+
+    try:
+        # Keep the existing report cache keys and avoid fetching on a cache hit.
+        report = cache.get(cache_key)
+        if report is None:
+            report = fetch(**params)
+            cache.set(cache_key, report, timeout)
+    except Exception as error:
+        logger.error("Analytics report failed", extra={"report": key, "error_type": type(error).__name__})
+        return JsonResponse({"error": "Analytics report unavailable."}, status=503)
+    return JsonResponse(report, safe=False)
+
+
+@api_view(["GET"])
+@permission_classes([IsInternalUser])
 def get_home_page_metrics_view(request):
-    try:
-        # Try to get cached metrics
-        cache_key = "home_page_metrics"
-        cached_metrics = cache.get(cache_key)
+    """Return the metrics displayed on the main dashboard."""
+    return report_response(get_home_page_metrics, "home_page_metrics")
 
-        # If cached metrics exist, return them
-        if cached_metrics is not None:
-            return JsonResponse(cached_metrics, safe=False)
 
-        # If not cached, fetch fresh metrics
-        metrics = get_home_page_metrics()
-
-        # Cache the results
-        cache.set(cache_key, metrics, CACHE_TIMEOUT_HOME)
-
-        # Return the fresh metrics
-        return JsonResponse(metrics, safe=False)
-    
-    except Exception as ex:
-        return HttpResponseBadRequest(f"Error fetching home page metrics: {str(ex)}")
-    
-@api_view(['GET'])
-@permission_classes([IsAuthenticated, IsInternalUser])
+@api_view(["GET"])
+@permission_classes([IsInternalUser])
 def get_top_searched_manufacturers_view(request):
-    try:
-        # Try to get cached manufacturers
-        cache_key = "top_searched_manufacturers"
-        cached_manufacturers = cache.get(cache_key)
+    """Return the most searched manufacturers for the dashboard."""
+    return report_response(get_top_searched_manufacturers, "top_searched_manufacturers")
 
-        # If cached manufacturers exist, return them
-        if cached_manufacturers is not None:
-            return JsonResponse(cached_manufacturers, safe=False)
 
-        # If not cached, fetch fresh manufacturers
-        manufacturers = get_top_searched_manufacturers()
-
-        # Cache the results
-        cache.set(cache_key, manufacturers, CACHE_TIMEOUT_HOME)
-
-        # Return the fresh manufacturers
-        return JsonResponse(manufacturers, safe=False)
-    
-    except Exception as ex:
-        return HttpResponseBadRequest(f"Error fetching top searched manufacturers: {str(ex)}")
-    
-@api_view(['GET'])
-@permission_classes([IsAuthenticated, IsInternalUser])
+@api_view(["GET"])
+@permission_classes([IsInternalUser])
 def get_sessions_manual_source_view(request):
-    try:
-        # Try to get days from request parameters
-        days = int(request.GET.get('days', 30))
-        
-        # Try to get cached manual sources
-        cache_key = f"sessions_manual_source_days_{days}"
-        cached_sources = cache.get(cache_key)
+    """Return sessions grouped by manual traffic source for the requested period."""
+    return report_response(
+        get_sessions_manual_source, "sessions_manual_source_days_{days}",
+        request=request, serializer_class=ReportPeriodSerializer,
+    )
 
-        # If cached sources exist, return them
-        if cached_sources is not None:
-            return JsonResponse(cached_sources, safe=False)
 
-        # If not cached, fetch fresh sources
-        sources = get_sessions_manual_source(days=days)
-
-        # Cache the results
-        cache.set(cache_key, sources, CACHE_TIMEOUT_METRICS)
-
-        # Return the fresh sources
-        return JsonResponse(sources, safe=False)
-    
-    except Exception as ex:
-        return HttpResponseBadRequest(f"Error fetching sessions by manual source: {str(ex)}")
-    
-@api_view(['GET'])
-@permission_classes([IsAuthenticated, IsInternalUser])
+@api_view(["GET"])
+@permission_classes([IsInternalUser])
 def get_language_sessions_view(request):
-    try:
-        # Try to get limit and days from request parameters
-        limit = int(request.GET.get('limit', 10))
-        days = int(request.GET.get('days', 30))
-        
-        # Try to get cached language sessions
-        cache_key = f"language_sessions_limit_{limit}_days_{days}"
-        cached_languages = cache.get(cache_key)
+    """Return the most common session languages for the requested period."""
+    return report_response(
+        get_language_sessions, "language_sessions_limit_{limit}_days_{days}",
+        request=request, serializer_class=ReportLimitSerializer,
+    )
 
-        # If cached languages exist, return them
-        if cached_languages is not None:
-            return JsonResponse(cached_languages, safe=False)
 
-        # If not cached, fetch fresh language sessions
-        languages = get_language_sessions(limit=limit, days=days)
-
-        # Cache the results
-        cache.set(cache_key, languages, CACHE_TIMEOUT_METRICS)
-
-        # Return the fresh language sessions
-        return JsonResponse(languages, safe=False)
-    
-    except Exception as ex:
-        return HttpResponseBadRequest(f"Error fetching sessions by language: {str(ex)}")
-    
-@api_view(['GET'])
-@permission_classes([IsAuthenticated, IsInternalUser])
+@api_view(["GET"])
+@permission_classes([IsInternalUser])
 def get_top_view_pages_view(request):
-    try:
-        # Try to get limit and days from request parameters
-        limit = int(request.GET.get('limit', 10))
-        days = int(request.GET.get('days', 30))
-        
-        # Try to get cached top viewed pages
-        cache_key = f"top_view_pages_limit_{limit}_days_{days}"
-        cached_languages = cache.get(cache_key)
+    """Return the most viewed pages for the requested period."""
+    return report_response(
+        get_top_view_pages, "top_view_pages_limit_{limit}_days_{days}",
+        request=request, serializer_class=ReportLimitSerializer,
+    )
 
-        # If cached top viewed pages exist, return them
-        if cached_languages is not None:
-            return JsonResponse(cached_languages, safe=False)
 
-        # If not cached, fetch fresh top viewed pages
-        languages = get_top_view_pages(limit=limit, days=days)
-
-        # Cache the results
-        cache.set(cache_key, languages, CACHE_TIMEOUT_METRICS)
-
-        # Return the fresh top viewed pages
-        return JsonResponse(languages, safe=False)
-    
-    except Exception as ex:
-        return HttpResponseBadRequest(f"Error fetching top view pages: {str(ex)}")
-    
-@api_view(['GET'])
-@permission_classes([IsAuthenticated, IsInternalUser])
+@api_view(["GET"])
+@permission_classes([IsInternalUser])
 def get_web_stats_summary_view(request):
-    try:
-        # Try to get days and limit from request parameters
-        days = int(request.GET.get('days', 30))
-        
-        # Try to get cached web stats summary
-        cache_key = f"web_stats_summary_days_{days}"
-        cached_summary = cache.get(cache_key)
+    """Return the summary statistics for the requested period."""
+    return report_response(
+        get_web_stats_summary, "web_stats_summary_days_{days}",
+        request=request, serializer_class=ReportPeriodSerializer,
+    )
 
-        # If cached summary exists, return it
-        if cached_summary is not None:
-            return JsonResponse(cached_summary, safe=False)
 
-        # If not cached, fetch fresh web stats summary
-        summary = get_web_stats_summary(days=days)
-
-        # Cache the results
-        cache.set(cache_key, summary, CACHE_TIMEOUT_METRICS)
-
-        # Return the fresh web stats summary
-        return JsonResponse(summary, safe=False)
-    
-    except Exception as ex:
-        return HttpResponseBadRequest(f"Error fetching web stats summary: {str(ex)}")
-    
-@api_view(['GET'])
-@permission_classes([IsAuthenticated, IsInternalUser])
+@api_view(["GET"])
+@permission_classes([IsInternalUser])
 def get_traffic_over_time_view(request):
-    try:
-        # Try to get days and limit from request parameters
-        days = int(request.GET.get('days', 30))
+    """Return the traffic series for the requested period."""
+    return report_response(
+        get_traffic_over_time, "traffic_over_time_days_{days}",
+        request=request, serializer_class=ReportPeriodSerializer,
+    )
 
-        # Try to get cached traffic over time data
-        cache_key = f"traffic_over_time_days_{days}"
-        cached_summary = cache.get(cache_key)
 
-        # If cached summary exists, return it
-        if cached_summary is not None:
-            return JsonResponse(cached_summary, safe=False)
-
-        # If not cached, fetch fresh traffic over time data
-        summary = get_traffic_over_time(days=days)
-
-        # Cache the results
-        cache.set(cache_key, summary, CACHE_TIMEOUT_METRICS)
-
-        # Return the fresh traffic over time data
-        return JsonResponse(summary, safe=False)
-    
-    except Exception as ex:
-        return HttpResponseBadRequest(f"Error fetching traffic over time data: {str(ex)}")
-    
-@api_view(['GET'])
-@permission_classes([IsAuthenticated, IsInternalUser])
+@api_view(["GET"])
+@permission_classes([IsInternalUser])
 def get_engagment_quality_view(request):
-    try:
-        # Try to get days from request parameters
-        days = int(request.GET.get('days', 30))
-        
-        # Try to get cached engagement quality data
-        cache_key = f"engagment_quality_days_{days}"
-        cached_data = cache.get(cache_key)
+    """Return the engagement quality metrics for the requested period."""
+    return report_response(
+        get_engagment_quality, "engagment_quality_days_{days}",
+        request=request, serializer_class=ReportPeriodSerializer,
+    )
 
-        # If cached data exists, return it
-        if cached_data is not None:
-            return JsonResponse(cached_data, safe=False)
 
-        # If not cached, fetch fresh engagement quality data
-        data = get_engagment_quality(days=days)
-
-        # Cache the results
-        cache.set(cache_key, data, CACHE_TIMEOUT_METRICS)
-
-        # Return the fresh engagement quality data
-        return JsonResponse(data, safe=False)
-    
-    except Exception as ex:
-        return HttpResponseBadRequest(f"Error fetching engagement quality data: {str(ex)}")
-    
-@api_view(['GET'])
-@permission_classes([IsAuthenticated, IsInternalUser])
+@api_view(["GET"])
+@permission_classes([IsInternalUser])
 def get_device_engagment_view(request):
-    try:
-        # Try to get days from request parameters
-        days = int(request.GET.get('days', 30))
-        
-        # Try to get cached device engagement data
-        cache_key = f"device_engagment_days_{days}"
-        cached_data = cache.get(cache_key)
-
-        # If cached data exists, return it
-        if cached_data is not None:
-            return JsonResponse(cached_data, safe=False)
-
-        # If not cached, fetch fresh device engagement data
-        data = get_device_engagment(days=days)
-
-        # Cache the results
-        cache.set(cache_key, data, CACHE_TIMEOUT_METRICS)
-
-        # Return the fresh device engagement data
-        return JsonResponse(data, safe=False)
-    
-    except Exception as ex:
-        return HttpResponseBadRequest(f"Error fetching device engagement data: {str(ex)}")
+    """Return engagement grouped by device for the requested period."""
+    return report_response(
+        get_device_engagment, "device_engagment_days_{days}",
+        request=request, serializer_class=ReportPeriodSerializer,
+    )

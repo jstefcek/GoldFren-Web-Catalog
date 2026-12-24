@@ -2,6 +2,7 @@
 
 # Imports
 from datetime import datetime
+from GoldFrenAPI.Repositories.vehicles import PUBLIC_VEHICLE_IDS
 from GoldFrenAPI.Models.Prislusenstvi import Prislusenstvi, VozidloPrislusenstvi
 from GoldFrenAPI.Services.Service_utils import (
     set_publication_state, 
@@ -53,9 +54,10 @@ def get_prislusenstvi(limit: int = None, page: int = None, states: bool = False)
     return all_prislusenstvi
 
 # Function to get a single prislusenstvi by ID
-def get_one_prislusenstvi(prislusenstvi_id: int):
+def get_one_prislusenstvi(prislusenstvi_id: int, states: bool = False):
+    """Return one product detail using the requested publication scope."""
     # Get item by ID from the database
-    record = get_item_by_id(sql_view="v_prislusenstvi_detail", item_id=prislusenstvi_id)
+    record = get_item_by_id(sql_view="v_prislusenstvi_detail", item_id=prislusenstvi_id, states=states)
         
     # Check if record exists
     if record:
@@ -110,8 +112,9 @@ def create_prislusenstvi(data: dict):
     return new_id
 
 # Change state of publikovat
-def prislusenstvi_publication(prislusenstvi_id, publikovat):
-    state = set_publication_state(sql_table="d_prislusenstvi", publikovat=publikovat, item_id=prislusenstvi_id)
+def prislusenstvi_publication(prislusenstvi_id, publikovat, editor_id=None):
+    """Save the publication flag and the ID of the catalog editor."""
+    state = set_publication_state(sql_table="d_prislusenstvi", publikovat=publikovat, item_id=prislusenstvi_id, editor_id=editor_id)
     return state
 
 # Find specific prisliusenstvi by given parameters
@@ -156,6 +159,7 @@ def get_filtered_prislusenstvi(limit: int = None, page: int = None, states: bool
 
 # Get vozidla for specific prislusenstvi
 def get_vozidla_for_prislusenstvi(limit: int = None, page: int = None, states: bool = False, prislusenstvi_id: int = None):
+    """Return vehicle assignments for the selected accessory."""
     # Prepare SQL query and add kod
     query = """
     SELECT *
@@ -164,6 +168,8 @@ def get_vozidla_for_prislusenstvi(limit: int = None, page: int = None, states: b
     """
     params = [prislusenstvi_id]
     query += " AND publikovat in (0,1)" if states else " AND Publikovat = 1"
+    if not states:
+        query += f" AND vozidlo IN ({PUBLIC_VEHICLE_IDS})"
     query += " ORDER BY vyrobce ASC, oznaceni_vozidla ASC"
     
     # Execute query and get records

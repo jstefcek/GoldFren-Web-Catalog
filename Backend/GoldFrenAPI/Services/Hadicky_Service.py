@@ -2,6 +2,7 @@
 
 # Imports
 from datetime import datetime
+from GoldFrenAPI.Repositories.vehicles import PUBLIC_VEHICLE_IDS
 from GoldFrenAPI.Models.Hadicky import Hadicka, VozidloHadicka
 from GoldFrenAPI.Services.Service_utils import (
     set_publication_state, 
@@ -52,9 +53,10 @@ def get_hadicky(limit: int = None, page: int = None, states: bool = False):
     return hadicky
 
 # Function to get a single hadicka by ID
-def get_hadicka(hadicka_id: int):
+def get_hadicka(hadicka_id: int, states: bool = False):
+    """Return one product detail using the requested publication scope."""
     # Get item by ID from the database
-    record = get_item_by_id(sql_view="v_hadicky_detail", item_id=hadicka_id)
+    record = get_item_by_id(sql_view="v_hadicky_detail", item_id=hadicka_id, states=states)
         
     # Check if record exists
     if record:
@@ -108,22 +110,26 @@ def create_hadicka(data: dict):
     return new_id
 
 # Change state of publikovat
-def hadicka_publication(hadicka_id, publikovat):
-    state = set_publication_state(sql_table="d_hadicka", publikovat=publikovat, item_id=hadicka_id)
+def hadicka_publication(hadicka_id, publikovat, editor_id=None):
+    """Save the publication flag and the ID of the catalog editor."""
+    state = set_publication_state(sql_table="d_hadicka", publikovat=publikovat, item_id=hadicka_id, editor_id=editor_id)
     return state
 
 # Find specific hadicky by given parameters
 def get_filtered_hadicky(limit: int = None, page: int = None, states: bool = False, filters: dict = None):
+    """Find brake hoses that match the filters and vehicle publication scope."""
     # Prepare SQL query and add kod
     query = """
     SELECT DISTINCT kod, cislo_dilu, obrazek, vektor, poznamka, pozice
-    FROM v_vozidlo_hadicky
+    FROM v_vozidlo_hadicka
     """
     params = []
     filter_condition = []
 
     # Apply publication filter 
     filter_condition.append("publikovat in (0,1)" if states else "Publikovat = 1")
+    if not states:
+        filter_condition.append(f"vozidlo IN ({PUBLIC_VEHICLE_IDS})")
     filter_condition, params = prepare_sql_filters(filters=filters, filter_condition=filter_condition, params=params)
 
     # Append filters to base query
@@ -153,6 +159,7 @@ def get_filtered_hadicky(limit: int = None, page: int = None, states: bool = Fal
 
 # Get vozidla for specific hadicka
 def get_vozidla_for_hadicka(limit: int = None, page: int = None, states: bool = False, hadicka_id: int = None):
+    """Return vehicle assignments for the selected brake hose."""
     # Prepare SQL query and add kod
     query = """
     SELECT *
@@ -161,6 +168,8 @@ def get_vozidla_for_hadicka(limit: int = None, page: int = None, states: bool = 
     """
     params = [hadicka_id]
     query += " AND publikovat in (0,1)" if states else " AND Publikovat = 1"
+    if not states:
+        query += f" AND vozidlo IN ({PUBLIC_VEHICLE_IDS})"
     query += " ORDER BY vyrobce ASC, oznaceni_vozidla ASC"
     
     # Execute query and get records

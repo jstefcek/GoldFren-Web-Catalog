@@ -23,12 +23,12 @@ export default function Users_Detail_Layout() {
         </h2>
 
         {/* Add new account */}
-        <button
+        {userInfo?.canAddUsers && <button
           onClick={() => setShowDialog(true)}
           className="mt-2 mb-4 px-6 py-4 bg-red-600 text-white font-bold rounded-md cursor-pointer hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2"
         >
           {t("admin.users.add_user_button_text")}
-        </button>
+        </button>}
 
         {/* Display internal accounts */}
         <h2 className="text-xl font-bold text-gray-900 mt-8">
@@ -43,6 +43,7 @@ export default function Users_Detail_Layout() {
             listAll={true}
             refreshToken={refreshToken}
             dialogMode={true}
+            canEditRows={userInfo?.canChangeUsers}
             dialogTitle="Editace interního uživatele"
           />
         </div>
@@ -60,6 +61,7 @@ export default function Users_Detail_Layout() {
             listAll={true}
             refreshToken={refreshToken}
             dialogMode={true}
+            canEditRows={userInfo?.canChangeUsers}
             dialogTitle="Editace externího uživatele/aplikace"
           />
         </div>

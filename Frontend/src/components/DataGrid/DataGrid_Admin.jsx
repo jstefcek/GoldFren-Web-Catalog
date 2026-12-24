@@ -33,6 +33,7 @@ export default function DataGrid_Admin({
   show_checkbox = true,
   refreshToken = null,
   dialogMode = false,
+  canEditRows = true,
   dialogTitle = "Detail",
 }) {
   const [data, setData] = useState([]);
@@ -402,7 +403,9 @@ export default function DataGrid_Admin({
                           />
                         </div>
                       ) : col.link ? (
-                        dialogMode ? (
+                        dialogMode && !canEditRows ? (
+                          <span>{row[col.key]}</span>
+                        ) : dialogMode ? (
                           <span
                             className="text-red-600 hover:text-red-800 font-medium cursor-pointer focus:outline-none focus:underline"
                             onClick={() => handleOpenDefaultDialog(row)}

@@ -23,6 +23,8 @@ The foundation is running locally and has passed an isolated production rehearsa
 
 Phase 6 can start in development against the verified V2.0 foundation. Complete the critical publication and upload controls in [Phase 7](#phase-7) before the first production cutover. Phase 8 can follow independently of the V2.0 cutover.
 
+V2.1 development covers transactional vehicle assignments and adapter edits, catalog visibility, media uploads, delegated account management, and the [versioned API and CSV exports](#brake-disc-pagination). The [verification record](#v21-verification) uses the repository dataset on isolated MySQL 9.7.
+
 - [ ] [Phase 6 — Repositories and transactions](#phase-6) · 3–5 days
 - [ ] [Phase 7 — Authentication and authorization](#phase-7) · 2–4 days
 - [ ] [Phase 8 — Server-side pagination and SQL performance](#phase-8) · 4–7 days
@@ -197,9 +199,11 @@ The October snapshot rehearsal preserved four users, both groups, four Internal 
 - [ ] Move SQL execution into catalog repositories one domain at a time. Start with vehicles, brake pads, discs and adapters. Keep HTTP handling in views, validation in DRF serializers and business decisions in services.
 - [ ] Centralize row mapping, safe parameter binding, allowed SQL identifiers, error handling and structured logging. Preserve existing response shapes with contract tests.
 - [ ] Remove per-statement commits and swallowed database exceptions. Wrap a complete catalog edit in `transaction.atomic(using="catalog")` and propagate failures.
-- [ ] Test a failure halfway through [vehicle relationship updates](../Backend/GoldFrenAPI/Services/Vozidla_Service.py). Verify previous assignments and audit fields remain intact.
+- [x] Test a failure halfway through [vehicle relationship updates](../Backend/GoldFrenAPI/Services/Vozidla_Service.py). Verify previous assignments and audit fields remain intact.
 - [ ] Invalidate affected category, vehicle, product and search caches only after a successful commit. Include visibility and filter scope in cache keys.
 - [ ] Define recovery for writes spanning databases or files. A transaction on the catalog alias covers only that database.
+
+Vehicle assignment requests lock the vehicle row and apply all inserts and deletes on the catalog alias. Assignment cache invalidation runs after commit. Media replacement uses an atomic rename after validation. The upload and product edit remain separate requests. If the edit fails, retry with the uploaded filename or restore the replaced file from the media backup. Files with a previous extension stay available to existing records.
 
 **Complete when** a failed multi-step save leaves the original data intact, a successful save is immediately visible, and all existing API contract tests pass.
 
@@ -218,37 +222,90 @@ Use the proposed role matrix to review permissions before assigning them. Keep `
 | Anonymous | Published catalog only |
 
 - [ ] Enforce publication visibility and private fields on the server for lists, searches, details, counts, exports and cached responses. Treat `states` as a filter subject to authorization.
-- [ ] Set class-level permissions on [ImageUploadView](../Backend/GoldFrenAPI/Views/Image_View.py). Validate paths, component IDs, content, size and SVG handling before replacing existing files.
-- [ ] Require explicit account-management permissions. Limit staff assignments and apply password validation to account creation and password changes.
-- [ ] Align frontend expiry and logout behavior with the actual access token. Verify expired, disabled, external and unauthenticated sessions.
+- [x] Set class-level permissions on [ImageUploadView](../Backend/GoldFrenAPI/Views/Image_View.py). Validate paths, component IDs, content, size and SVG handling before replacing existing files.
+- [x] Require explicit account-management permissions. Limit staff assignments and apply password validation to account creation and password changes.
+- [x] Align frontend expiry and logout behavior with the actual access token. Verify expired, disabled, external and unauthenticated sessions.
 - [ ] Standardize safe error responses, logging and rate limits. Remove credentials and raw database errors from responses and logs.
 - [ ] Run positive and negative permission tests for every role. Test direct API requests independently of frontend guards.
+
+The current catalog policy grants active Internal users and superusers access to unpublished records and audit fields. Anonymous and External callers receive published records. The legacy vehicle and manufacturer publication flags continue to treat `NULL` as published. Media uploads accept JPEG and PNG up to 24 megapixels and static SVG drawings for vectors, subject to the upload size limit. Existing media URLs remain public.
+
+Active Internal accounts need explicit Django permissions for dashboard account operations. A superuser can grant `Accounts.view_catalog_accounts` for account lists, details and exports, `Accounts.add_catalog_accounts` for registration, and `Accounts.change_catalog_accounts` for profile and activation edits. The permissions appear under **Catalog account** in Django admin. The migration adds the permissions without assigning them to users or groups. Staff assignment and Django's user and group administration require a superuser. Delegated managers can edit ordinary accounts and create accounts in groups without Django permissions.
+
+Login uses the expiration of the issued access token. Accounts in both groups use Internal access, and active superusers have Internal access without a group assignment. External-only accounts retain the Basic login endpoint and receive a bearer token without dashboard account data. Rollout requires signing in again to issue tokens that can be invalidated after a password change. [Simple JWT settings](https://django-rest-framework-simplejwt.readthedocs.io/en/stable/settings.html#check-revoke-token)
 
 **Complete when** unauthorized reads and writes are rejected and each permitted workflow works with the intended role. Resolve critical findings before the first production cutover.
 
 <a id="phase-8"></a>
 ## Phase 8 — Server-side pagination and SQL performance
 
-- [ ] Define a versioned API contract supporting `page`, `page_size`, `ordering`, `search` and domain filters. Return `data`, `count`, `page`, `page_size`, `total_pages`, `next` and `previous`. Document page numbering and navigation types.
-- [ ] Start with page 1, default size 25 and maximum 100. Validate page bounds and permitted sort fields. Return HTTP 200 with an empty collection for valid searches with no matches.
-- [ ] Apply visibility, filtering, grouping and sorting before pagination. Use the same logical records for counts and pages, with a unique tie-breaker for every sort order. Preserve filters in navigation.
-- [ ] Fix brake-disc totals by counting the same visible base and variant rows returned by [the view](../Backend/Catalog/migrations/sql/0002_views.sql). Give each variant a stable row identity.
-- [ ] Fix grouped brake-pad searches so multiple positions cannot inflate product counts. Cover empty, first, last and out-of-range pages, ties and changes in filters.
+- [x] Define a versioned API contract supporting `page`, `page_size`, `ordering`, `search` and domain filters. Return `data`, `count`, `page`, `page_size`, `total_pages`, `next` and `previous`. Document page numbering and navigation types.
+- [x] Start with page 1, default size 25 and maximum 100. Validate page bounds and permitted sort fields. Return HTTP 200 with an empty collection for valid searches with no matches.
+- [x] Apply visibility, filtering, grouping and sorting before pagination. Use the same logical records for counts and pages, with a unique tie-breaker for every sort order. Preserve filters in navigation.
+- [x] Fix brake-disc totals by counting the same visible base and variant rows returned by [the updated view](../Backend/Catalog/migrations/sql/0008_disc_variant_publication.sql). Give each variant a stable row identity in the versioned API.
+- [x] Fix grouped brake-pad searches so multiple positions cannot inflate product counts. Cover empty, first, last and out-of-range pages, ties and changes in filters.
 - [ ] Reduce listing payloads and keep full detail fields available on demand. Retain the old API while clients transition. Retire unrestricted `limit=0` after the last consumer moves.
-- [ ] Provide authorized exports for the current page, selected IDs across pages and all matching results. Apply the same filters and permissions as the grid.
+- [x] Provide authorized exports for the current page, selected IDs across pages and all matching results. Apply the same filters and permissions as the grid.
 - [ ] Measure expensive joins, `GROUP_CONCAT`, `FIND_IN_SET`, counts and sorts using `EXPLAIN ANALYZE`. Add justified indexes through migrations. Compare the MySQL 9.7 optimizers on representative queries before changing defaults.
 
 ### Endpoint rollout
 
-- [ ] Vehicles by category and search
-- [ ] Brake pads and filtered searches
-- [ ] Brake discs and variants
-- [ ] Manufacturers
-- [ ] Vehicle-to-product relationships
-- [ ] Remaining product categories
-- [ ] User lists
+- [x] Brake-disc listing and variants at `GET /api/goldfren/v2/kotouce/`
+- [x] Vehicles by category and search
+- [x] Brake pads and filtered searches
+- [x] Brake-disc filtered searches
+- [x] Manufacturers
+- [x] Vehicle-to-product relationships
+- [x] Remaining product categories
+- [x] User lists
 
 **Complete when** paging through a fixed dataset returns every matching row exactly once, totals match the displayed entities, and ordinary list requests return only the requested page.
+
+<a id="brake-disc-pagination"></a>
+### Versioned API pagination
+
+List endpoints under `/api/goldfren/v2/` return `data`, `count`, `page`, `page_size`, `total_pages`, `next` and `previous`. Navigation links are absolute URLs or `null`. They preserve the search, filters and ordering.
+
+| Parameter | Behavior |
+| --- | --- |
+| `page` | One-based page number. Defaults to 1. |
+| `page_size` | Defaults to 25 and accepts 1 through 100. |
+| `ordering` | Prefix an allowed sort field with `-` for descending order. Record IDs break ties. |
+| `search` | Match a literal substring, up to 255 characters. Search uses the part number, vehicle or manufacturer name, or account details, depending on the list. |
+| `states` | Include both publication states when set to `true` by an active Internal user or superuser. Account lists use `is_active`. |
+
+A valid search with zero results returns page 1 with an empty `data` array and `total_pages: 0`. Invalid filters, sorts or page bounds return HTTP 400. Each result includes a stable `row_id` for selection and exports.
+
+| List path under `/api/goldfren/v2/` | Domain filters and ordering |
+| --- | --- |
+| `adaptery/`, `brzdice/`, `desticky/`, `hadicky/`, `kotouce/`, `prislusenstvi/`, `pumpy/` | Filter by `kategorie` or a fitment `pozice` label. Additional filters include `typ`, `typ_uchyceni`, pad `material`, `oem_cisla`, `konkurence` and measurement bounds specific to the product. Default sort is `cislo_dilu`. Discs also support `od` and `thk`, other products support `kod` and their measurement fields. |
+| `<product>/filter/` | Use the same filters. Search results require a matching vehicle fitment, except for accessories, whose search covers all visible accessories. Disc bounds are `vnejsi_prumer_min/max`, `roztecny_prumer_min/max`, `vnitrni_prumer_min/max` and `tloustka_min/max`. |
+| `vozidla/`, `vozidla/kategorie/`, `vozidla/filter/` | Filter by `kategorie`, `vyrobce`, `subkategorie`, `objem`, `model` or `rok_vyroby`. Sort by `vyrobce` (default), `model`, `objem`, `rok_od` or `kod`. The `kategorie_kod` alias accepts a category slug or ID. |
+| `vozidla/vyrobce/` | Filter by `kategorie`, sort by `nazev` (default) or `kod`. |
+| `vozidla/<id>/sortiment/<product>/`, `<product>/<id>/vozidla/`, `sortiment/?vyrobce_kod=<id>` | Return one row for each vehicle, product and position assignment. Filter by `vyrobce` or position ID `pozice`. Sort by `cislo_dilu` (default), `vyrobce`, `model`, `pozice` or `vozidlo`. Assignment management routes include internal-only available positions. |
+| `users/` | Filter by `group` or `is_active`. Sort by `username` (default), `last_name`, `email`, `date_joined` or `last_login`. |
+
+Use `kotouce/<kod>/` for base disc details and `kotouce/variants/<varianta_kod>/` for a specific variant. The v2 API also exposes the existing product, vehicle and manufacturer writes, account operations, login, media uploads and metrics reports. Existing list consumers continue to use legacy routes while the frontend grids migrate.
+
+### CSV exports
+
+Append `export/` to a versioned list path before its query string. Exports require an active Internal account or superuser, and account exports additionally require `Accounts.view_catalog_accounts`. The CSV contains the same fields, filters, ordering and visibility scope as the list.
+
+| Request | Rows exported |
+| --- | --- |
+| `GET /api/goldfren/v2/kotouce/export/?scope=page&page=2` | The requested page. `page` is the default export scope. |
+| `POST /api/goldfren/v2/kotouce/export/?scope=selected` with `{"row_ids":["disc:42","variant:19"]}` | Up to 1,000 selected IDs across pages that still match the active filters and publication scope. |
+| `GET /api/goldfren/v2/kotouce/export/?scope=all&search=219` | Every authorized row matching the filters. |
+
+<a id="v21-verification"></a>
+### V2.1 development verification
+
+- The 23 automated checks passed. The MySQL contracts covered a foreign-key failure after an earlier delete, the original assignment audit values, commit callbacks, JWT roles and account status, publication, pagination ties and grouped pad totals.
+- MySQL 9.7.4 applied, reversed and reapplied the disc-variant view migration. A complete walk of the fixed repository dataset returned 1,239 unique disc rows across 13 pages at size 100. The legacy public total matched.
+- The grouped brake-pad search returned the same 685 product rows and position strings as the previous page query. The previous count reported 1,166 position rows. On this dataset, MySQL `EXPLAIN ANALYZE` measured approximately 164 ms for the previous count and 2.9 ms for the new count. The first 25 rows took approximately 137 ms with the previous page query and 8.2 ms with the new one. The versioned disc count and first page took approximately 1 ms in one query.
+- Run `python manage.py test Catalog` for the baseline and API tests. On an isolated MySQL server, include the live database contracts with `python manage.py test Catalog Catalog.tests.mysql_contracts`. Django needs privileges to create and drop `test_goldfren_core` and `test_goldfren_data` there.
+- The v2 motorcycle list returned 25 rows in about 8 KB of JSON with a total of 10,838 matches. The equivalent legacy full-list response was 3.26 MB. MySQL `EXPLAIN ANALYZE` measured about 12 ms for the v2 count and first page together on the repository dataset.
+- All 35 tests passed with `python manage.py test Catalog Catalog.tests.mysql_contracts Catalog.tests.mysql_accounts` on the isolated test server. The updated contracts cover account permission grants, Django admin restrictions, password policy and token invalidation, product writes and publication auditing, adapter rollback, and all three CSV scopes. The production frontend build and requests through development Nginx also passed.
 
 <a id="phase-9"></a>
 ## Phase 9 — Separate administration

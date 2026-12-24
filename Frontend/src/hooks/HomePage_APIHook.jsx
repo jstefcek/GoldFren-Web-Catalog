@@ -6,7 +6,7 @@ export function useFetchMetrics() {
   const { userInfo } = useAuth();
 
   // Function to fetch homepage metrics
-  const fetchMetrics = async (endpoint = "/api/goldfren/internal/metrics/homepage") => {
+  const fetchMetrics = async (endpoint = "/api/goldfren/v2/metrics/homepage") => {
     try {
       // Prepare headers with authorization if access token is available
       const headers = {};

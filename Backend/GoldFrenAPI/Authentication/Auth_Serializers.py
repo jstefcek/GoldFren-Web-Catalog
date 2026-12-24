@@ -1,143 +1,172 @@
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
-from rest_framework import serializers
-from rest_framework.exceptions import AuthenticationFailed
+import os
+from datetime import datetime, timedelta, timezone
+
+from django.contrib.auth.models import Group, User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.contrib.auth.models import User, Group
-from django.utils import timezone
-from datetime import timedelta
-import os
-from dotenv import load_dotenv
+from django.db import IntegrityError, transaction
+from django.utils import timezone as django_timezone
+from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
+from rest_framework_simplejwt.serializers import TokenObtainSerializer
+from rest_framework_simplejwt.tokens import AccessToken
 
-# Load environment variables
-load_dotenv()
+from GoldFrenAPI.Authentication.Auth_Permissions import has_catalog_access
+from goldfren.database import CORE_DB
 
-# Custom TokenObtainPairSerializer to add user details to the response.
-class GroupBasedTokenObtainPairSerializer(TokenObtainPairSerializer):
+
+# Return the login response used by Internal and External clients.
+class GroupBasedAccessTokenSerializer(TokenObtainSerializer):
+    """Authenticate the account and return an access token with its actual expiration."""
+
+    def __init__(self, *args, **kwargs):
+        """Preserve password whitespace during login as during creation and changes."""
+        super().__init__(*args, **kwargs)
+        self.fields["password"].trim_whitespace = False
+
     def validate(self, attrs):
-        data = super().validate(attrs)
-       
-        # Remove the refresh token from the response
-        data.pop('refresh', None)
-        token = self.get_token(self.user)
-        group = token['group']
-        
-        # Base response data that's common for all users
-        base_data = {
-            'generated': timezone.now(),
-            'expire': token['exp'],
-            'lifetime_seconds': token['lifetime_seconds'],
-            'expire_date': timezone.now() + timedelta(seconds=token['lifetime_seconds']),
-        }
-        
-        # Only add user information if the user is not in the External group
-        if group != "External":
-            base_data['user'] = {
-                'id': self.user.id,
-                'username': self.user.username,
-                'first_name': self.user.first_name,
-                'last_name': self.user.last_name,
-                'email': self.user.email,
-                'isAdmin': self.user.is_staff,
-                'isActive': self.user.is_active,
-                'isInternal': self.user.groups.filter(name="Internal").exists(),
-                }
-        
-        # Update the response data with our customized fields
-        data.update(base_data)
-        return data
-
-    @classmethod
-    def get_token(cls, user):
-        token = super().get_token(user)
-        # Check user groups and set token lifetime accordingly.
-        if user.groups.filter(name="External").exists():
-            lifetime_seconds = int(os.getenv("EXTERNAL_TOKEN_LIFETIME", "1800"))
-            group = "External"
-        elif user.groups.filter(name="Internal").exists():
-            lifetime_seconds = int(os.getenv("INTERNAL_TOKEN_LIFETIME", "10800"))
+        """Set the lifetime and response fields using the authenticated account's role."""
+        super().validate(attrs)
+        user = self.user
+        if has_catalog_access(user):
             group = "Internal"
+            lifetime = int(os.getenv("INTERNAL_TOKEN_LIFETIME", "10800"))
+        elif user.groups.filter(name="External").exists():
+            group = "External"
+            lifetime = int(os.getenv("EXTERNAL_TOKEN_LIFETIME", "1800"))
         else:
-            raise AuthenticationFailed("User is not in a valid group")
-        token.set_exp(from_time=timezone.now(), lifetime=timedelta(seconds=lifetime_seconds))
-        
-        # Add token lifetime and group to token
-        token['lifetime_seconds'] = lifetime_seconds
-        token['group'] = group
-        
-        # Update last login time
-        user.last_login = timezone.now()
-        user.save(update_fields=['last_login'])
-        
-        # Return updated token
-        return token
+            raise AuthenticationFailed("No active account found with the given credentials")
 
-# Register User    
+        # Use the same token for the claims returned to the frontend.
+        token = AccessToken.for_user(user)
+        token.set_exp(lifetime=timedelta(seconds=lifetime))
+        token["lifetime_seconds"] = lifetime
+        token["group"] = group
+        response = {
+            "access": str(token),
+            "generated": datetime.fromtimestamp(token["iat"], tz=timezone.utc),
+            "expire": token["exp"],
+            "lifetime_seconds": lifetime,
+            "expire_date": datetime.fromtimestamp(token["exp"], tz=timezone.utc),
+        }
+        if group == "Internal":
+            response["user"] = {
+                "id": user.pk,
+                "username": user.username,
+                "first_name": user.first_name,
+                "last_name": user.last_name,
+                "email": user.email,
+                "isAdmin": user.is_staff,
+                "isActive": user.is_active,
+                "isInternal": True,
+                "isSuperuser": user.is_superuser,
+                "canViewUsers": user.has_perm("Accounts.view_catalog_accounts"),
+                "canAddUsers": user.has_perm("Accounts.add_catalog_accounts"),
+                "canChangeUsers": user.has_perm("Accounts.change_catalog_accounts"),
+            }
+        user.last_login = django_timezone.now()
+        user.save(update_fields=["last_login"])
+        return response
+
+
+def check_password_rules(password, user, field):
+    """Apply the configured Django password validators and return errors for the form field."""
+    if not password.strip():
+        raise serializers.ValidationError({field: "Password must contain a non-whitespace character."})
+    try:
+        validate_password(password, user)
+    except DjangoValidationError as error:
+        raise serializers.ValidationError({field: error.messages}) from error
+
+
 class RegisterUserSerializer(serializers.ModelSerializer):
-    password = serializers.CharField(write_only=True)
-    
+    """Validate a new Internal or External account and restrict staff assignment."""
+
+    password = serializers.CharField(write_only=True, trim_whitespace=False, max_length=1024)
+    group = serializers.ChoiceField(choices=("Internal", "External"), default="Internal", write_only=True)
+
     class Meta:
         model = User
-        fields = ('username', 'password', 'first_name', 'last_name', 'email', 'is_staff')
-    
-    def create(self, validated_data):
-        # Create a new user with the validated data
-        user = User.objects.create_user(**validated_data)
-        
-        # Add user to the 'Internal' group
-        external_group = Group.objects.get(name='Internal')
-        user.groups.add(external_group)
-        
-        # Add user to staff role if its specified
-        if validated_data.get('is_staff', False):
-            user.is_staff = True
-        
-        # Return user object
-        return user
-    
-# Custom class to change password
-class ChangePasswordSerializer(serializers.Serializer):
-    old_password = serializers.CharField(required=True)
-    new_password = serializers.CharField(required=True)
+        fields = ("username", "password", "first_name", "last_name", "email", "is_staff", "group")
 
     def validate(self, data):
-        user = self.context['request'].user
-        # Validate old password
-        if not user.check_password(data['old_password']):
-            raise serializers.ValidationError({"old_password": "Old password is incorrect"})
+        """Validate the password against the proposed profile and check staff assignment."""
+        actor = self.context["request"].user
+        if data.get("is_staff") and not actor.is_superuser:
+            raise PermissionDenied("Only superusers can assign staff status.")
 
-        # Validate new password
-        if data['old_password'] == data['new_password']:
-            raise serializers.ValidationError({"new_password": "New password cannot be the same as old password"})
-        
-        # Validate new password against Django's password validation rules
+        profile = {field: data[field] for field in ("username", "first_name", "last_name", "email") if field in data}
+        check_password_rules(data["password"], User(**profile), "password")
+        return data
+
+    def create(self, validated_data):
+        """Create the account and assign its group in one transaction on the core database."""
+        group_name = validated_data.pop("group")
         try:
-            validate_password(data['new_password'], user)
-        except DjangoValidationError as e:
-            raise serializers.ValidationError({"new_password": e.messages})
+            with transaction.atomic(using=CORE_DB):
+                group = Group.objects.get(name=group_name)
+                if group.permissions.exists() and not self.context["request"].user.is_superuser:
+                    raise PermissionDenied("Only superusers can create accounts in a privileged group.")
+                user = User.objects.create_user(**validated_data)
+                user.groups.add(group)
+        except IntegrityError as error:
+            raise serializers.ValidationError({"username": "This username is already in use."}) from error
+        return user
 
+
+class ChangePasswordSerializer(serializers.Serializer):
+    """Validate an active user's request to change their own password."""
+
+    old_password = serializers.CharField(trim_whitespace=False, max_length=6144)
+    new_password = serializers.CharField(trim_whitespace=False, max_length=1024)
+
+    def validate(self, data):
+        """Check the current password and apply the configured password validators."""
+        user = self.context["user"]
+        if not user.check_password(data["old_password"]):
+            raise serializers.ValidationError({"old_password": "Old password is incorrect."})
+        if data["old_password"] == data["new_password"]:
+            raise serializers.ValidationError({"new_password": "New password must be different."})
+        check_password_rules(data["new_password"], user, "new_password")
         return data
 
     def save(self):
-        # Get the user from the request context and save the new password
-        user = self.context['request'].user
-        user.set_password(self.validated_data['new_password'])
-        user.save()
+        """Save the validated password using Django's password hashing."""
+        user = self.context["user"]
+        user.set_password(self.validated_data["new_password"])
+        user.save(update_fields=["password"])
         return user
-    
-# Custom serializer to return user details for admin dashboard
+
+
 class UserSerializer(serializers.ModelSerializer):
-    """
-    Returns user details including groups and validity status for display in admin dashboard
-    """
-    groups = serializers.SlugRelatedField(
-        many=True, slug_field='name', read_only=True
-    )
-    is_valid = serializers.SerializerMethodField()
+    """Return user details and group names for the account dashboard."""
+
+    groups = serializers.SlugRelatedField(many=True, slug_field="name", read_only=True)
+    is_valid = serializers.BooleanField(source="is_active", read_only=True)
 
     class Meta:
         model = User
-        fields = ['id', 'username', 'first_name', 'last_name', 'email', 'is_staff', 'groups', 'is_valid', 'date_joined', 'last_login']
+        fields = (
+            "id", "username", "first_name", "last_name", "email", "is_staff",
+            "groups", "is_valid", "date_joined", "last_login",
+        )
 
-    def get_is_valid(self, obj):
-        return obj.is_active
+
+class UpdateUserSerializer(serializers.ModelSerializer):
+    """Allow account managers to update profile fields and permitted status flags."""
+
+    is_valid = serializers.BooleanField(source="is_active", required=False)
+
+    class Meta:
+        model = User
+        fields = ("first_name", "last_name", "email", "is_valid", "is_staff")
+
+    def validate(self, data):
+        """Restrict staff changes and guard the editor's own administrative access."""
+        actor = self.context["request"].user
+        if data.get("is_staff", self.instance.is_staff) != self.instance.is_staff:
+            if not actor.is_superuser or actor.pk == self.instance.pk:
+                raise PermissionDenied("Only a superuser can change another user's staff status.")
+        if data.get("is_active") is False and actor.pk == self.instance.pk:
+            raise serializers.ValidationError({"is_valid": "You cannot deactivate your own account."})
+        return data

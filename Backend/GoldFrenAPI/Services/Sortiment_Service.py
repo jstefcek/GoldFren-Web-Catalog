@@ -5,6 +5,7 @@ from GoldFrenAPI.Models.Hadicky import VozidloHadicka
 from GoldFrenAPI.Models.Kotouce import VozidloKotouc
 from GoldFrenAPI.Models.Pumpy import VozidloPumpa
 from GoldFrenAPI.Models.Prislusenstvi import VozidloPrislusenstvi
+from GoldFrenAPI.Repositories.vehicles import PUBLIC_VEHICLE_IDS
 from GoldFrenAPI.Services.Service_utils import (
     get_filtered_records,
 )
@@ -30,9 +31,9 @@ def get_sortiment_for_vyrobce(vyrobce_kod: str):
     # Iterate through views and fetch records
     for key, (view_name, model_class) in config.items():
         # Prepare SQL query
-        sql_query = f"""SELECT * FROM {view_name} WHERE vyrobce = 
-        (SELECT nazev FROM d_vyrobce WHERE kod = %s) 
-        ORDER BY oznaceni_vozidla ASC"""
+        sql_query = f"""SELECT * FROM {view_name}
+        WHERE publikovat = 1 AND vozidlo IN ({PUBLIC_VEHICLE_IDS} AND vehicle.vyrobce = %s)
+        ORDER BY oznaceni_vozidla ASC, vozidlo ASC"""
         
         # Get records
         raw_records = get_filtered_records(sql_query, [vyrobce_kod])

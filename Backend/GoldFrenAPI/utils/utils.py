@@ -7,10 +7,23 @@ import os
 from django.db import DatabaseError
 
 from Components.MySQL import catalog_cursor
+from GoldFrenAPI.Authentication.Auth_Permissions import has_catalog_access
+from GoldFrenAPI.Repositories.vehicles import PUBLIC_VEHICLE_IDS
 
 logger = logging.getLogger(__name__)
 
 PAGINATION_DEFAULT_LIMIT = os.getenv("PAGINATION_DEFAULT_PAGE_SIZE", 25)
+
+def catalog_product_data(request, products):
+    """Serialize product records with audit fields available to internal users."""
+    internal = has_catalog_access(request.user)
+    records = [product.to_dict().copy() for product in products]
+    if not internal:
+        for record in records:
+            record.pop("aktualizoval", None)
+            record.pop("aktualizovano", None)
+    return records
+
 
 def get_pagination(request):
     """
@@ -26,7 +39,7 @@ def get_pagination(request):
     
     # Ensure positive values
     limit = max(0, limit)
-    page = max(0, page)
+    page = max(1, page)
     return limit, page
 
 def get_total_count(sql_table: str, states: bool) -> int:
@@ -49,7 +62,9 @@ def get_total_count(sql_table: str, states: bool) -> int:
         logger.error("Catalog count query failed.")
         return 0
     
-def get_total_count_with_params(query: str, states: bool, filters: dict = None) -> int:
+def get_total_count_with_params(
+    query: str, states: bool, filters: dict = None, *, vehicle_relationships: bool = False,
+) -> int:
     """
     Returns the total count of records in the specified SQL table with dynamic filters.
     """
@@ -61,6 +76,8 @@ def get_total_count_with_params(query: str, states: bool, filters: dict = None) 
 
             # Apply publication filter 
             filter_condition.append("publikovat in (0,1)" if states else "Publikovat = 1")
+            if vehicle_relationships and not states:
+                filter_condition.append(f"vozidlo IN ({PUBLIC_VEHICLE_IDS})")
             filter_condition, parameters = prepare_sql_filters(filters=filters, filter_condition=filter_condition, params=parameters)
 
             # Append filters to base query
@@ -83,17 +100,18 @@ def get_pagination_urls(request, limit: int, page: int, total_count: int):
     """
     This function constructs the next and previous page URLs for pagination.
     """
-    base_url = request.build_absolute_uri().split('?')[0]
-    if base_url.endswith("/"): base_url = base_url[:-1]
-    
-    # Calculate next and previous pages
-    next_page = page + 1 if page * limit < total_count else None
-    previous_page = page - 1 if page > 1 else None
-    
-    # Construct URLs
-    next_url = f"{base_url}?limit={limit}&page={next_page}" if next_page else None
-    prev_url = f"{base_url}?limit={limit}&page={previous_page}" if previous_page else None
+    query = request.GET.copy()
+    query["limit"] = limit
+
+    def page_url(number):
+        """Build a link to the requested page with the current filters."""
+        query["page"] = number
+        return request.build_absolute_uri(f"?{query.urlencode()}")
+
+    next_url = page_url(page + 1) if limit and page * limit < total_count else None
+    prev_url = page_url(page - 1) if limit and page > 1 else None
     return next_url, prev_url
+
 
 def prepare_sql_filters(filters: dict, filter_condition: list, params: list):
     """
@@ -138,20 +156,5 @@ def change_category_label(kategorie: str):
         return "Jízdní kola"
     elif kategorie == "Letadlo":
         return "Letadla"
-    
-def change_sortiment_label(kategorie: str):
-    """Change sortiment label to match DB label"""
-    if kategorie == "adaptery":
-        return "adapter"
-    elif kategorie == "brzdice":
-        return "brzdic"
-    elif kategorie == "desticky":
-        return "desticka"
-    elif kategorie == "hadicky":
-        return "hadicka"
-    elif kategorie == "kotouce":
-        return "kotouc"
-    elif kategorie == "pumpy":
-        return "pumpa"
-    elif kategorie == "prislusenstvi":
-        return "prislusenstvi"
+    elif kategorie in ("Motokáry", "Průmysl"):
+        return kategorie

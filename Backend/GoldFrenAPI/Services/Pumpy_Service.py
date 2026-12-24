@@ -2,6 +2,7 @@
 
 # Imports
 from datetime import datetime
+from GoldFrenAPI.Repositories.vehicles import PUBLIC_VEHICLE_IDS
 from GoldFrenAPI.Models.Pumpy import Pumpa, VozidloPumpa
 from GoldFrenAPI.Services.Service_utils import (
     set_publication_state, 
@@ -54,9 +55,10 @@ def get_pumpy(limit: int = None, page: int = None, states: bool = False):
     return pumpy
 
 # Function to get a single hadicka by ID
-def get_pumpa(pumpa_id: int):
+def get_pumpa(pumpa_id: int, states: bool = False):
+    """Return one product detail using the requested publication scope."""
     # Get item by ID from the database
-    record = get_item_by_id(sql_view="v_pumpy_detail", item_id=pumpa_id)
+    record = get_item_by_id(sql_view="v_pumpy_detail", item_id=pumpa_id, states=states)
         
     # Check if record exists
     if record:
@@ -111,12 +113,14 @@ def create_pumpa(data: dict):
     return new_id
 
 # Change state of publikovat
-def pumpa_publication(pumpa_id, publikovat):
-    state = set_publication_state(sql_table="d_pumpa", publikovat=publikovat, item_id=pumpa_id)
+def pumpa_publication(pumpa_id, publikovat, editor_id=None):
+    """Save the publication flag and the ID of the catalog editor."""
+    state = set_publication_state(sql_table="d_pumpa", publikovat=publikovat, item_id=pumpa_id, editor_id=editor_id)
     return state
 
 # Find specific pumpy by given parameters
 def get_filtered_pumpy(limit: int = None, page: int = None, states: bool = False, filters: dict = None):
+    """Find brake pumps that match the filters and vehicle publication scope."""
     # Prepare SQL query and add kod
     query = """
     SELECT DISTINCT kod, obrazek, vektor, cislo_dilu, typ, prumer, popis, poznamka, pozice
@@ -127,6 +131,8 @@ def get_filtered_pumpy(limit: int = None, page: int = None, states: bool = False
 
     # Apply publication filter 
     filter_condition.append("publikovat in (0,1)" if states else "Publikovat = 1")
+    if not states:
+        filter_condition.append(f"vozidlo IN ({PUBLIC_VEHICLE_IDS})")
     filter_condition, params = prepare_sql_filters(filters=filters, filter_condition=filter_condition, params=params)
 
     # Append filters to base query
@@ -158,6 +164,7 @@ def get_filtered_pumpy(limit: int = None, page: int = None, states: bool = False
 
 # Get vozidla for specific pumpa
 def get_vozidla_for_pumpa(limit: int = None, page: int = None, states: bool = False, pumpa_id: int = None):
+    """Return vehicle assignments for the selected brake pump."""
     # Prepare SQL query and add kod
     query = """
     SELECT *
@@ -166,6 +173,8 @@ def get_vozidla_for_pumpa(limit: int = None, page: int = None, states: bool = Fa
     """
     params = [pumpa_id]
     query += " AND publikovat in (0,1)" if states else " AND Publikovat = 1"
+    if not states:
+        query += f" AND vozidlo IN ({PUBLIC_VEHICLE_IDS})"
     query += " ORDER BY vyrobce ASC, oznaceni_vozidla ASC"
     
     # Execute query and get records

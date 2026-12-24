@@ -1,0 +1,275 @@
+import csv
+from datetime import timedelta
+from io import StringIO
+from urllib.parse import parse_qs, urlsplit
+
+from django.contrib.auth.models import Group, User
+from django.db import IntegrityError
+from django.test import TestCase, override_settings
+from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import AccessToken
+
+from Components.MySQL import catalog_cursor
+from GoldFrenAPI.Services.Vozidla_Service import update_vozidlo_sortiment
+from GoldFrenAPI.Services.catalog_cache import vehicle_assignments_cache_key
+from goldfren.database import CATALOG_DB, CORE_DB
+
+
+@override_settings(CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}})
+class CatalogMySQLContracts(TestCase):
+    """Exercise catalog contracts that depend on the migrated MySQL tables and views."""
+
+    databases = {CATALOG_DB, CORE_DB}
+
+    @classmethod
+    def setUpTestData(cls):
+        """Create a vehicle, pad assignments and disc variants in the test catalog."""
+        with catalog_cursor() as cursor:
+            cursor.execute("INSERT INTO c_kategorie (kod, nazev) VALUES (1, 'Motocykl')")
+            cursor.execute("INSERT INTO c_subkategorie (kod, kategorie) VALUES (1, 1)")
+            cursor.execute("INSERT INTO d_vyrobce (kod, kategorie, nazev, publikovat) VALUES (1, 1, 'Test', 1)")
+            cursor.execute("""INSERT INTO d_vozidlo (kod, typ, subkategorie, vyrobce, publikovat)
+                              VALUES (1, 'A', 1, 1, 1), (2, 'B', 1, 1, 1), (3, 'C', 1, 1, 0)""")
+            cursor.execute("INSERT INTO c_pozice (kod, nazev_eng) VALUES (1, 'Front'), (2, 'Rear'), (3, 'Hidden')")
+            cursor.execute("INSERT INTO d_adapter (kod) VALUES (1), (2)")
+            cursor.execute("""INSERT INTO c_vozidlo_adapter (vozidlo, adapter, pozice, aktualizoval, aktualizovano)
+                              VALUES (1, 1, 1, 5, '2026-01-01 10:00:00')""")
+            cursor.execute("""INSERT INTO d_desticka (kod, cislo_dilu, material, publikovat)
+                              VALUES (1, 'A1', 'M', 1), (2, 'A2', 'M', 1)""")
+            cursor.execute("""INSERT INTO c_vozidlo_desticka (vozidlo, desticka, pozice)
+                              VALUES (1, 1, 1), (2, 1, 2), (3, 1, 3), (3, 2, 1)""")
+            cursor.execute("""INSERT INTO d_kotouce (kod, cislo_dilu, od, kategorie, publikovat)
+                              VALUES (1, 'D1', 120, 1, 1), (2, 'D1-1', 120, 1, 1), (3, 'D2', 120, 1, 0)""")
+            cursor.execute("""INSERT INTO c_kotouc_varianta (varianta_kod, kotouc, varianta, publikovat)
+                              VALUES (1, 1, 1, 1), (2, 1, 2, 0), (3, 3, 1, 1)""")
+
+    def read_assignments(self):
+        """Read the vehicle's assignments with their audit fields."""
+        with catalog_cursor() as cursor:
+            cursor.execute("""SELECT adapter, pozice, aktualizoval, aktualizovano
+                              FROM c_vozidlo_adapter WHERE vozidlo = 1 ORDER BY adapter, pozice""")
+            return cursor.fetchall()
+
+    def test_assignment_failure_rolls_back_earlier_changes_and_preserves_audit_fields(self):
+        """Force a failed insert after a delete and verify the original values and cache key."""
+        original = self.read_assignments()
+        cache_key = vehicle_assignments_cache_key(1)
+        with self.captureOnCommitCallbacks(using=CATALOG_DB) as callbacks:
+            with self.assertRaises(IntegrityError):
+                update_vozidlo_sortiment(1, {
+                    "adaptery": {
+                        "DEL": [{"kod": 1, "pozice": 1}],
+                        "INS": [{"kod": 2, "pozice": 1}, {"kod": 999, "pozice": 2}],
+                    },
+                }, 7)
+        self.assertEqual(self.read_assignments(), original)
+        self.assertEqual(vehicle_assignments_cache_key(1), cache_key)
+        self.assertEqual(callbacks, [])
+
+    def test_assignment_success_updates_audit_fields_and_queues_cache_invalidation(self):
+        """Verify the saved assignment and the callback that invalidates committed data."""
+        before = vehicle_assignments_cache_key(1)
+        with self.captureOnCommitCallbacks(using=CATALOG_DB, execute=True) as callbacks:
+            self.assertTrue(update_vozidlo_sortiment(1, {
+                "adaptery": {"DEL": [{"kod": 1, "pozice": 1}], "INS": [{"kod": 2, "pozice": 2}]},
+            }, 7))
+            self.assertEqual(vehicle_assignments_cache_key(1), before)
+        assignments = self.read_assignments()
+        self.assertEqual(len(assignments), 1)
+        self.assertEqual(assignments[0][:3], (2, 2, 7))
+        self.assertIsNotNone(assignments[0][3])
+        self.assertEqual(len(callbacks), 1)
+        self.assertNotEqual(vehicle_assignments_cache_key(1), before)
+
+    def test_discs_page_through_a_base_and_variant_with_tied_sort_values(self):
+        """Verify distinct row IDs, filter preservation, publication, totals and bounds."""
+        client = APIClient()
+        path = "/api/goldfren/v2/kotouce/"
+        first = client.get(path, {"search": "D1", "kategorie": 1, "ordering": "-od", "page_size": 1}).json()
+        self.assertEqual(first["count"], 3)
+        self.assertEqual(first["total_pages"], 3)
+        self.assertEqual(first["data"][0]["row_id"], "disc:1")
+        self.assertIsNone(first["previous"])
+        next_url = urlsplit(first["next"])
+        self.assertEqual(parse_qs(next_url.query)["search"], ["D1"])
+        self.assertEqual(parse_qs(next_url.query)["kategorie"], ["1"])
+        self.assertEqual(parse_qs(next_url.query)["ordering"], ["-od"])
+        second = client.get(f"{next_url.path}?{next_url.query}").json()
+        self.assertEqual(second["data"][0]["row_id"], "variant:1")
+        self.assertEqual(second["data"][0]["cislo_dilu"], "D1-1")
+        last_url = urlsplit(second["next"])
+        last = client.get(f"{last_url.path}?{last_url.query}").json()
+        self.assertEqual(last["data"][0]["row_id"], "disc:2")
+        self.assertIsNone(last["next"])
+
+        empty = client.get(path, {"search": "NOMATCH"}).json()
+        self.assertEqual((empty["count"], empty["data"], empty["total_pages"]), (0, [], 0))
+        for query in ({"ordering": "unknown"}, {"page_size": 101}, {"page": 2}):
+            self.assertEqual(client.get(path, query).status_code, 400)
+
+        legacy = client.get("/api/goldfren/internal/kotouce/", {"limit": 1}).json()
+        self.assertEqual(legacy["count"], first["count"])
+
+    def test_pad_count_groups_positions_and_excludes_unpublished_vehicles(self):
+        """Count each matching pad once and omit positions from unpublished vehicles."""
+        client = APIClient()
+        path = "/api/goldfren/internal/desticky/filter"
+        page = client.get(path, {"material": "M", "limit": 1}).json()
+        self.assertEqual(page["count"], 1)
+        self.assertEqual(page["data"][0]["pozice"], "Front, Rear")
+        self.assertIsNone(page["next"])
+        empty_page = client.get(path, {"material": "M", "limit": 1, "page": 2}).json()
+        self.assertEqual((empty_page["count"], empty_page["data"]), (1, []))
+
+    def test_jwt_permissions_and_public_cache_scope(self):
+        """Check token expiry, account status, External membership and the vehicle cache."""
+        internal = User.objects.create_user(username="catalog-internal")
+        internal.groups.add(Group.objects.get(name="Internal"))
+        external = User.objects.create_user(username="catalog-external")
+        external.groups.add(Group.objects.get(name="External"))
+        disabled = User.objects.create_user(username="catalog-disabled")
+        disabled.groups.add(Group.objects.get(name="Internal"))
+        disabled_token = AccessToken.for_user(disabled)
+        disabled.is_active = False
+        disabled.save(update_fields=["is_active"])
+        expired_token = AccessToken.for_user(internal)
+        expired_token.set_exp(lifetime=timedelta(seconds=-60))
+
+        client = APIClient()
+        discs = "/api/goldfren/v2/kotouce/?states=true"
+        for token, status in (
+            (AccessToken.for_user(external), 403), (disabled_token, 401), (expired_token, 401),
+        ):
+            self.assertEqual(client.get(discs, HTTP_AUTHORIZATION=f"Bearer {token}").status_code, status)
+        staff = {"HTTP_AUTHORIZATION": f"Bearer {AccessToken.for_user(internal)}"}
+        self.assertEqual(client.get(discs, **staff).json()["count"], 6)
+
+        vehicles = "/api/goldfren/internal/vozidla/kategorie?kategorie_kod=motocykly"
+        internal_rows = client.get(vehicles, **staff).json()
+        self.assertEqual({row["kod"] for row in internal_rows}, {1, 2, 3})
+        self.assertIn("aktualizoval", internal_rows[0])
+        public_rows = client.get(vehicles).json()
+        self.assertEqual({row["kod"] for row in public_rows}, {1, 2})
+        self.assertNotIn("aktualizoval", public_rows[0])
+
+    def test_versioned_product_and_fitment_lists_use_filtered_totals(self):
+        """Check row identity and filters for products, vehicles, manufacturers and fitments."""
+        client = APIClient()
+        base = "/api/goldfren/v2/"
+        examples = (
+            ("desticky/filter/?material=M", 1, "desticky:1"),
+            ("vozidla/kategorie?kategorie_kod=motocykly", 2, "vozidlo:1"),
+            ("vozidla/vyrobce/?search=test", 1, "vyrobce:1"),
+            ("desticky/1/vozidla/?pozice=2", 1, "fitment:desticky:2:1:2"),
+            ("vozidla/1/sortiment/desticky/", 1, "fitment:desticky:1:1:1"),
+        )
+        for path, count, row_id in examples:
+            with self.subTest(path=path):
+                response = client.get(base + path)
+                self.assertEqual(response.status_code, 200)
+                page = response.json()
+                self.assertEqual(page["count"], count)
+                self.assertEqual(page["data"][0]["row_id"], row_id)
+
+        filtered = client.get(base + "kotouce/filter/?vnejsi_prumer_min=125")
+        self.assertEqual(filtered.json()["count"], 0)
+        invalid = client.get(base + "kotouce/filter/?vnejsi_prumer_min=125&vnejsi_prumer_max=100")
+        self.assertEqual(invalid.status_code, 400)
+        invalid_sort = client.get(base + "desticky/?ordering=arbitrary")
+        self.assertEqual(invalid_sort.status_code, 400)
+        detail = client.get(base + "kotouce/variants/1/").json()
+        self.assertEqual((detail["row_id"], detail["cislo_dilu"]), ("variant:1", "D1-1"))
+        self.assertEqual(client.get(base + "kotouce/variants/2/").status_code, 404)
+        self.assertEqual(client.get(base + "kotouce/variants/2/?states=true").status_code, 403)
+
+    def test_csv_page_all_and_selected_modes_share_the_grid_visibility_and_filters(self):
+        """Verify public export denial, page parity, selected IDs and spreadsheet text handling."""
+        base = "/api/goldfren/v2/"
+        client = APIClient()
+        self.assertEqual(client.get(base + "kotouce/export/?scope=all").status_code, 401)
+        staff = User.objects.create_user(username="catalog-exporter")
+        staff.groups.add(Group.objects.get(name="Internal"))
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(staff)}")
+
+        def get_rows(response):
+            """Read the UTF-8 CSV without its byte order mark."""
+            self.assertEqual(response.status_code, 200)
+            return list(csv.DictReader(StringIO(b"".join(response.streaming_content).decode("utf-8-sig"))))
+
+        page = client.get(base + "kotouce/?page_size=1&page=2&ordering=-od&search=D1").json()
+        exported = get_rows(client.get(base + "kotouce/export/?page_size=1&page=2&ordering=-od&search=D1"))
+        self.assertEqual([row["row_id"] for row in exported], [row["row_id"] for row in page["data"]])
+        selected = client.post(base + "kotouce/export/?scope=selected&search=D1", {
+            "row_ids": ["disc:2", "disc:1", "variant:2", "disc:2"],
+        }, format="json")
+        self.assertEqual([row["row_id"] for row in get_rows(selected)], ["disc:1", "disc:2"])
+        self.assertEqual(len(get_rows(client.get(base + "kotouce/export/?scope=all"))), 3)
+        self.assertEqual(len(get_rows(client.get(base + "kotouce/export/?scope=all&states=true"))), 6)
+
+        with catalog_cursor() as cursor:
+            cursor.execute("UPDATE d_adapter SET cislo_dilu = %s, publikovat = 1 WHERE kod = 1", (" =2+2",))
+        csv_adapter = get_rows(client.get(base + "adaptery/export/?scope=all"))
+        self.assertEqual(csv_adapter[0]["cislo_dilu"], "' =2+2")
+
+    def test_versioned_adapter_update_rolls_back_if_attachment_write_fails(self):
+        """Check the shared write response and rollback on a failing attachment."""
+        client = APIClient()
+        staff = User.objects.create_user(username="adapter-editor")
+        staff.groups.add(Group.objects.get(name="Internal"))
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(staff)}")
+        payload = {
+            "cislo_dilu": "adapter-revised", "publikovat": True, "kategorie": 1,
+            "obrazek": None, "vektor": None, "typ": None, "prumer": 100, "popis": None,
+            "poznamka": None, "typ_uchyceni": "Radial", "roztec_brzdic": 90,
+        }
+        with catalog_cursor() as cursor:
+            cursor.execute("UPDATE d_adapter SET cislo_dilu = 'adapter-original' WHERE kod = 1")
+        path = "/api/goldfren/v2/adaptery/update/1"
+        invalid = client.put(path, {**payload, "typ_uchyceni": None}, format="json")
+        self.assertEqual(invalid.status_code, 500)
+        with catalog_cursor() as cursor:
+            cursor.execute("SELECT cislo_dilu, aktualizoval FROM d_adapter WHERE kod = 1")
+            self.assertEqual(cursor.fetchone(), ("adapter-original", None))
+        self.assertEqual(client.put(path, payload, format="json").status_code, 200)
+        with catalog_cursor() as cursor:
+            cursor.execute("SELECT typ_uchyceni FROM d_adapter_attachment WHERE adapter_kod = 1")
+            self.assertEqual(cursor.fetchone(), ("Radial",))
+
+    def test_versioned_product_writes_return_ids_and_audited_publication(self):
+        """Create each product through v2 and verify a valid, audited publication change."""
+        with catalog_cursor() as cursor:
+            cursor.executemany("INSERT INTO c_sortiment (kod, nazev, image_categories) VALUES (%s, %s, '')", [
+                (1, "Pad"), (2, "Disc"), (3, "Caliper"), (4, "Hose"),
+                (5, "Accessory"), (6, "Adapter"), (7, "Pump"),
+            ])
+        client = APIClient()
+        staff = User.objects.create_user(username="catalog-writer")
+        staff.groups.add(Group.objects.get(name="Internal"))
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(staff)}")
+        payload = {
+            "cislo_dilu": "Versioned test part", "publikovat": False, "kategorie": 1,
+            "obrazek": None, "vektor": None, "typ": None, "prumer": 100, "popis": None,
+            "poznamka": None, "typ_uchyceni": "Radial", "roztec_brzdic": 90, "pocet_pistku": 2,
+            "konkurence_braking": None, "konkurence_ngbrakes": None, "material_text": None,
+            "oem_cisla": None, "obchodni_nazev": None,
+            "material": {
+                name: {"material": None, "tloustka": None, "matrice": None}
+                for name in ("plech_a", "plech_b", "izolator_a", "izolator_b", "segment_a", "segment_b")
+            },
+            "konkurence": {
+                name: None for name in ("sbs", "ebc", "ferodo", "a2z", "rapco", "grove", "cleveland", "matco")
+            },
+        }
+        for category in ("adaptery", "brzdice", "desticky", "hadicky", "kotouce", "prislusenstvi", "pumpy"):
+            with self.subTest(category=category):
+                base = f"/api/goldfren/v2/{category}/"
+                created = client.post(base + "create", payload, format="json")
+                self.assertEqual(created.status_code, 201, created.content)
+                record_id = created.json()["id"]
+                self.assertEqual(client.get(base + str(record_id)).status_code, 404)
+                publication = f"{base}publication/{record_id}"
+                self.assertEqual(client.patch(publication + "?pbl=invalid").status_code, 400)
+                self.assertEqual(client.patch(publication + "?pbl=true").status_code, 200)
+                detail = client.get(base + str(record_id)).json()
+                self.assertTrue(detail["publikovat"])
+                self.assertEqual(detail["aktualizoval"], staff.pk)

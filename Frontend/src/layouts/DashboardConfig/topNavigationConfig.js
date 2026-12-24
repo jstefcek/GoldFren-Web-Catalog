@@ -55,7 +55,7 @@ export const topNavigationConfig = [
     label: "users",
     icon: Users,
     to: "/admin/users",
-    permissions: ["isAdmin", "isActive"],
+    permissions: ["canViewUsers", "isActive"],
     type: "link"
   },
   {

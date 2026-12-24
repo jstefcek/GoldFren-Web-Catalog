@@ -2,6 +2,7 @@
 
 # Imports
 from datetime import datetime
+from GoldFrenAPI.Repositories.vehicles import PUBLIC_VEHICLE_IDS
 from GoldFrenAPI.Models.Kotouce import Kotouc, VozidloKotouc
 from GoldFrenAPI.Services.Service_utils import (
     set_publication_state, 
@@ -16,12 +17,13 @@ from GoldFrenAPI.utils.utils import (
 
 # Function to get all kotouce
 def get_kotouce(limit: int = None, page: int = None, states: bool = False):
+    """Return the base discs and variants visible in the catalog."""
     # Get all items from the database
     query = """
         SELECT *
         FROM v_kotouc_detail"""
     query += " WHERE Publikovat in (0,1)" if states else " WHERE Publikovat = 1"
-    query += " ORDER BY cislo_dilu ASC"
+    query += " ORDER BY cislo_dilu ASC, kod ASC"
     records = get_records(sql_query=query, limit=limit, page=page)
     kotouce = []
         
@@ -58,9 +60,10 @@ def get_kotouce(limit: int = None, page: int = None, states: bool = False):
     return kotouce
     
 # Function to get a single kotouc by ID
-def get_kotouc(kotouc_id):
+def get_kotouc(kotouc_id, states: bool = False):
+    """Return one product detail using the requested publication scope."""
     # Get item by ID from the database
-    record = get_item_by_id(sql_view="v_kotouc_detail", item_id=kotouc_id)
+    record = get_item_by_id(sql_view="v_kotouc_detail", item_id=kotouc_id, states=states)
 
     # Check if record exists
     if record:
@@ -120,12 +123,14 @@ def create_kotouc(data):
     return new_id
 
 # Change state of publikovat
-def kotouc_publication(kotouc_id: int, publikovat: int):
-    state = set_publication_state(sql_table="d_kotouce", publikovat=publikovat, item_id=kotouc_id)
+def kotouc_publication(kotouc_id: int, publikovat: int, editor_id=None):
+    """Save the publication flag and the ID of the catalog editor."""
+    state = set_publication_state(sql_table="d_kotouce", publikovat=publikovat, item_id=kotouc_id, editor_id=editor_id)
     return state
 
 # Find specific kotouce by given parameters
 def get_filtered_kotouce(limit: int = None, page: int = None, states: bool = False, filters: dict = None):
+    """Find brake discs that match the filters and vehicle publication scope."""
     # Prepare SQL query and add kod
     query = """
     SELECT DISTINCT kod, cislo_dilu, obrazek, vektor, vnejsi_prumer, roztecny_prumer, vnitrni_prumer, tloustka, typ, pozice
@@ -136,6 +141,8 @@ def get_filtered_kotouce(limit: int = None, page: int = None, states: bool = Fal
 
     # Apply publication filter 
     filter_condition.append("publikovat in (0,1)" if states else "Publikovat = 1")
+    if not states:
+        filter_condition.append(f"vozidlo IN ({PUBLIC_VEHICLE_IDS})")
     filter_condition, params = prepare_sql_filters(filters=filters, filter_condition=filter_condition, params=params)
 
     # Append filters to base query
@@ -169,6 +176,7 @@ def get_filtered_kotouce(limit: int = None, page: int = None, states: bool = Fal
 
 # Get vozidla for specific kotouce
 def get_vozidla_for_kotouc(limit: int = None, page: int = None, states: bool = False, kotouc_id: int = None):
+    """Return vehicle assignments for the selected brake disc."""
     # Prepare SQL query and add kod
     query = """
     SELECT *
@@ -177,6 +185,8 @@ def get_vozidla_for_kotouc(limit: int = None, page: int = None, states: bool = F
     """
     params = [kotouc_id]
     query += " AND publikovat in (0,1)" if states else " AND Publikovat = 1"
+    if not states:
+        query += f" AND vozidlo IN ({PUBLIC_VEHICLE_IDS})"
     query += " ORDER BY vyrobce ASC, oznaceni_vozidla ASC"
     
     # Execute query and get records

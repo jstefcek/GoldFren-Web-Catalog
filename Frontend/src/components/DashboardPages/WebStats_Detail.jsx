@@ -31,13 +31,13 @@ export default function StatisticsPage_Layout() {
 
   // Prepare endpoint URLs
   const days = selectedDate?.value || selectedDate;
-  const summaryWebReq = `/api/goldfren/internal/metrics/stats/summary?days=${days}`;
-  const trafficWebReq = `/api/goldfren/internal/metrics/stats/traffic?days=${days}`;
-  const engagementQualityReq = `/api/goldfren/internal/metrics/stats/engagement?days=${days}`;
-  const sessionWebReq = `/api/goldfren/internal/metrics/stats/sessions?days=${days}`;
-  const pagesWebReq = `/api/goldfren/internal/metrics/stats/pages?limit=11&days=${days}`;
-  const deviceWebReq = `/api/goldfren/internal/metrics/stats/device?days=${days}`;
-  const langWebReq = `/api/goldfren/internal/metrics/stats/languages?days=${days}`;
+  const summaryWebReq = `/api/goldfren/v2/metrics/stats/summary?days=${days}`;
+  const trafficWebReq = `/api/goldfren/v2/metrics/stats/traffic?days=${days}`;
+  const engagementQualityReq = `/api/goldfren/v2/metrics/stats/engagement?days=${days}`;
+  const sessionWebReq = `/api/goldfren/v2/metrics/stats/sessions?days=${days}`;
+  const pagesWebReq = `/api/goldfren/v2/metrics/stats/pages?limit=11&days=${days}`;
+  const deviceWebReq = `/api/goldfren/v2/metrics/stats/device?days=${days}`;
+  const langWebReq = `/api/goldfren/v2/metrics/stats/languages?days=${days}`;
 
   // Fetch data
   const summaryRes = useStatsAPI(summaryWebReq, userInfo?.access_token, { auto: false });

@@ -1,12 +1,13 @@
 ## Adapter RestAPI view definiton
 
 # Imports
-import json
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
-from GoldFrenAPI.Authentication.Auth_Permissions import IsInternalUser
-from django.http import JsonResponse, HttpResponseBadRequest
+from GoldFrenAPI.Authentication.Auth_Permissions import IsInternalUser, include_unpublished
+from django.http import JsonResponse
+from GoldFrenAPI.Views.Catalog_Write_View import publish_product, write_catalog_record
 from GoldFrenAPI.utils.utils import (
+    catalog_product_data,
     get_pagination,
     get_total_count,
     get_total_count_with_params,
@@ -33,12 +34,12 @@ def get_adapters(request):
         limit, page = get_pagination(request)
         
         # Try to get state parameter from request
-        states = bool(request.GET.get("states", False))
+        states = include_unpublished(request)
     
         # If limit is set to 0 return all adapters
         if limit == 0:
             adapter_objects = get_all_adapters(states=states)
-            adapters = [adapter.to_dict() for adapter in adapter_objects]
+            adapters = catalog_product_data(request, adapter_objects)
             return JsonResponse({
                 "count": len(adapters),
                 "data": adapters
@@ -49,7 +50,7 @@ def get_adapters(request):
         
         # If limit is set to a number, return paginated adapters
         adapter_objects = get_all_adapters(limit=limit, page=page, states=states)
-        adapters = [adapter.to_dict() for adapter in adapter_objects]
+        adapters = catalog_product_data(request, adapter_objects)
         
         # Construct next and previous page URLs
         next_url, prev_url = get_pagination_urls(request, limit, page, total_adapters)
@@ -70,9 +71,9 @@ def get_adapter_by_id(request, adapter_id):
     """
     This function returns a single adapter by ID.
     """
-    adapter = get_adapter(adapter_id)
+    adapter = get_adapter(adapter_id, states=include_unpublished(request))
     if adapter:
-        return JsonResponse(adapter.to_dict(), status=200)
+        return JsonResponse(catalog_product_data(request, [adapter])[0], status=200)
     return JsonResponse({"error": "Adapter not found"}, status=404)
 
 # Function to return adapters that match specific parameters
@@ -110,7 +111,7 @@ def get_filtered_adapters_view(request):
         limit, page = get_pagination(request)
         
         # Try to get state parameter from request
-        states = bool(request.GET.get("states", False))
+        states = include_unpublished(request)
     
         # If limit is set to 0 return all adapters
         if limit == 0:
@@ -129,7 +130,7 @@ def get_filtered_adapters_view(request):
             
             # Get filtered adapters count
             total_adapters = get_total_count_with_params("SELECT DISTINCT kod, cislo_dilu, pozice, prumer, typ_uchyceni, roztec_brzdic FROM v_vozidlo_adapter", 
-                                                        states=states, filters=filters)
+                                                        states=states, filters=filters, vehicle_relationships=True)
             
             # Construct next and previous page URLs
             next_url, prev_url = get_pagination_urls(request, limit, page, total_adapters)
@@ -153,6 +154,7 @@ def get_vozidla_for_adapter_view(request):
     """
     This function returns vozidla for a specific adapter.
     """
+    states = include_unpublished(request)
     try:
         # Get parameters from request
         adapter_id = request.GET.get("adapter_id", None)
@@ -160,12 +162,9 @@ def get_vozidla_for_adapter_view(request):
         # Get pagination parameters from request
         limit, page = get_pagination(request)
         
-        # Try to get state parameter from request
-        states = bool(request.GET.get("states", False))
-        
         # If limit is set to 0 return all adapters
         if limit == 0:
-            adapter_objects = get_vozidla_for_adapter(adapter_id=adapter_id)
+            adapter_objects = get_vozidla_for_adapter(states=states, adapter_id=adapter_id)
             if adapter_objects:
                 adapters = [adapter.to_dict() for adapter in adapter_objects]
                 return JsonResponse({
@@ -180,7 +179,7 @@ def get_vozidla_for_adapter_view(request):
         
             # Get filtered adapters count
             total_adapters = get_total_count_with_params("SELECT * FROM v_vozidlo_adapter",
-                                                        states=states, filters={"kod": adapter_id})
+                                                        states=states, filters={"kod": adapter_id}, vehicle_relationships=True)
             
             # Construct next and previous page URLs
             next_url, prev_url = get_pagination_urls(request, limit, page, total_adapters)
@@ -194,82 +193,26 @@ def get_vozidla_for_adapter_view(request):
             
         return JsonResponse({"error": "No vozidla found for this adapter"}, status=404)
     
-    except Exception as ex:
-        return JsonResponse({"error": f"Error fetching vozidla: {str(ex)}"}, status=500)
+    except ValueError:
+        return JsonResponse({"error": "Invalid pagination parameters."}, status=400)
     
 # Function to update an adapter
-@api_view(['PUT'])
+@api_view(["PUT"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def update_adapter_view(request, adapter_id):
-    """
-    This function updates an existing adapter.
-    """
-    if request.method != "PUT":
-        return HttpResponseBadRequest("Invalid request method")
-    
-    # Parse JSON request body
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
-    
-    # Get user id from request
-    user = request.user
-    data["aktualizoval"] = user.id
-    
-    # Update adapter
-    success = update_adapter(adapter_id, data)
-    if success:
-        return JsonResponse({"message": "Adapter updated successfully"}, status=200)
-    return JsonResponse({"error": "Failed to update adapter"}, status=500)
+    """Update an existing adapter as an internal catalog user."""
+    return write_catalog_record(request, update_adapter, "Adapter", product_id=adapter_id)
 
-# Function to create a new adapter
-@api_view(['POST'])
+
+@api_view(["POST"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def create_adapter_view(request):
-    """
-    This function creates a new adapter.
-    """
-    if request.method != "POST":
-        return HttpResponseBadRequest("Invalid request method")
+    """Create a new adapter as an internal catalog user."""
+    return write_catalog_record(request, create_adapter, "Adapter", id_field="adapter_id")
 
-    # Parse JSON request body
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
-    
-    # Get user id from request
-    user = request.user
-    data["aktualizoval"] = user.id
-    
-    # Create adapter
-    new_id = create_adapter(data)
-    if new_id:
-        return JsonResponse({"message": "Adapter created successfully", "adapter_id": new_id}, status=201)
-    return JsonResponse({"error": "Failed to create adapter"}, status=500)
 
-# Change state of publikovat
-@api_view(['PATCH'])
+@api_view(["PATCH"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def adapter_publication_view(request, adapter_id):
-    """
-    This function changes the state of publikovat for a adapter.
-    """
-    if request.method != "PATCH":
-        return HttpResponseBadRequest("Invalid request method")
-
-    # Get params from request
-    try:
-        publikovat = request.GET.get("pbl", None)
-        if publikovat is None:
-            return JsonResponse({"error": "publikovat parameter is required"}, status=400)
-    except Exception as ex:
-        return JsonResponse({"error": f"There was a error getting publikovat parameter. Error: {ex}"}, status=400)
-    
-    # Update adapter publication state
-    success = adapter_publication(adapter_id, publikovat)
-    
-    if success:
-        return JsonResponse({"message": f"Adapter kod - {adapter_id} - publication state updated successfully"}, status=200)
-    return JsonResponse({"error": "Failed to update adapter publication state"}, status=500)
+    """Change the publication state of the selected adapter."""
+    return publish_product(request, adapter_publication, "Adapter", adapter_id)

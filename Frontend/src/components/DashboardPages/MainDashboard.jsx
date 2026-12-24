@@ -73,8 +73,8 @@ export default function DashboardMain_Layout() {
     try {
       setLoading(true);
       setError(null);
-      const data = await fetchMetrics("/api/goldfren/internal/metrics/homepage");
-      const manu = await fetchMetrics("/api/goldfren/internal/metrics/homepage/manufacturers");
+      const data = await fetchMetrics("/api/goldfren/v2/metrics/homepage");
+      const manu = await fetchMetrics("/api/goldfren/v2/metrics/homepage/manufacturers");
 
       setManufactures(manu);
       setMetrics(data);

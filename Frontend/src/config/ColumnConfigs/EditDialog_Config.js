@@ -99,7 +99,7 @@ export const dialogColumnsConfig = {
   // User configuration
   users: {
     primaryKey: "id",
-    editEndpoint: (id) => `${serverUrl}/api/goldfren/internal/users/${id}`,
+    editEndpoint: (id) => `${serverUrl}/api/goldfren/v2/users/${id}/`,
     fields: [
       {key: "id", label: "ID", type: "text", placeholder: "", editable: false, show: false, dataType: "string", },
       {key: "username", label: "Uživatelské jméno", placeholder: "", type: "input", editable: false, show: true, dataType: "string", },
@@ -117,7 +117,7 @@ export const dialogColumnsConfig = {
   // Adapter configuration
   adaptery: {
     primaryKey: "kod",
-    editEndpoint: (kod) => `${serverUrl}/api/goldfren/internal/adaptery/update/${kod}`,
+    editEndpoint: (kod) => `${serverUrl}/api/goldfren/v2/adaptery/update/${kod}`,
     fields: [
       {key: "cislo_dilu", label: "Číslo dílu", type: "text", editable: true, show: true, dataType: "string", required: true },
       {key: "kod", label: "ID", type: "text", editable: false, show: false, dataType: "string", },
@@ -139,7 +139,7 @@ export const dialogColumnsConfig = {
   // Brzdice configuration
   brzdice: {
     primaryKey: "kod",
-    editEndpoint: (kod) => `${serverUrl}/api/goldfren/internal/brzdice/update/${kod}`,
+    editEndpoint: (kod) => `${serverUrl}/api/goldfren/v2/brzdice/update/${kod}`,
     fields: [
       {key: "cislo_dilu", label: "Číslo dílu", type: "text", editable: true, show: true, dataType: "string", required: true },
       {key: "kod", label: "ID", type: "text", editable: false, show: false, dataType: "string", },
@@ -159,7 +159,7 @@ export const dialogColumnsConfig = {
   // Desticky configuration
   desticky: {
     primaryKey: "kod",
-    editEndpoint: (kod) => `${serverUrl}/api/goldfren/internal/desticky/update/${kod}`,
+    editEndpoint: (kod) => `${serverUrl}/api/goldfren/v2/desticky/update/${kod}`,
     fields: [
       {key: "cislo_dilu", label: "Číslo dílu", type: "text", editable: true, show: true, dataType: "string", required: true },
       {key: "kod", label: "ID", type: "text", editable: false, show: false, dataType: "string", },
@@ -230,7 +230,7 @@ export const dialogColumnsConfig = {
   // Kotouce configuration
   kotouce: {
     primaryKey: "kod",
-    editEndpoint: (kod) => `${serverUrl}/api/goldfren/internal/kotouce/update/${kod}`,
+    editEndpoint: (kod) => `${serverUrl}/api/goldfren/v2/kotouce/update/${kod}`,
     fields: [
       {key: "cislo_dilu", label: "Číslo dílu", type: "text", editable: true, show: true, dataType: "string", required: true },
       {key: "kod", label: "ID", type: "text", editable: false, show: false, dataType: "string", },
@@ -254,7 +254,7 @@ export const dialogColumnsConfig = {
   // Hadicky configuration
   hadicky: {
     primaryKey: "kod",
-    editEndpoint: (kod) => `${serverUrl}/api/goldfren/internal/hadicky/update/${kod}`,
+    editEndpoint: (kod) => `${serverUrl}/api/goldfren/v2/hadicky/update/${kod}`,
     fields: [
       {key: "cislo_dilu", label: "Číslo dílu", type: "text", editable: true, show: true, dataType: "string", required: true },
       {key: "kod", label: "ID", type: "text", editable: false, show: false, dataType: "string", },
@@ -272,7 +272,7 @@ export const dialogColumnsConfig = {
   // Pumpy configuration
   pumpy: {
     primaryKey: "kod",
-    editEndpoint: (kod) => `${serverUrl}/api/goldfren/internal/pumpy/update/${kod}`,
+    editEndpoint: (kod) => `${serverUrl}/api/goldfren/v2/pumpy/update/${kod}`,
     fields: [
       {key: "cislo_dilu", label: "Číslo dílu", type: "text", editable: true, show: true, dataType: "string", required: true },
       {key: "kod", label: "ID", type: "text", editable: false, show: false, dataType: "string", },
@@ -290,7 +290,7 @@ export const dialogColumnsConfig = {
   // Prislusenstvi configuration
   prislusenstvi: {
     primaryKey: "kod",
-    editEndpoint: (kod) => `${serverUrl}/api/goldfren/internal/prislusenstvi/update/${kod}`,
+    editEndpoint: (kod) => `${serverUrl}/api/goldfren/v2/prislusenstvi/update/${kod}`,
     fields: [
       {key: "cislo_dilu", label: "Číslo dílu", type: "text", editable: true, show: true, dataType: "string", required: true },
       {key: "kod", label: "ID", type: "text", editable: false, show: false, dataType: "string", },
@@ -308,7 +308,7 @@ export const dialogColumnsConfig = {
   // Vehicle configuration
   vozidla: {
     primaryKey: "kod",
-    editEndpoint: (kod) => `${serverUrl}/api/goldfren/internal/vozidla/update/${kod}`,
+    editEndpoint: (kod) => `${serverUrl}/api/goldfren/v2/vozidla/update/${kod}`,
     fields: [
       {key: "kod", label: "ID", type: "text", editable: false, show: false, dataType: "string", },
       {key: "nazev_modelu", label: "Model vozidla", type: "input", editable: false, show: true, dataType: "string", },
@@ -330,7 +330,7 @@ export const dialogColumnsConfig = {
   // Vozidlo sortiment configuration
   vozidlo_sortiment: {
     primaryKey: "kod",
-    editEndpoint: (kod) => `${serverUrl}/api/goldfren/internal/vozidla/sortiment/update/${kod}`,
+    editEndpoint: (kod) => `${serverUrl}/api/goldfren/v2/vozidla/sortiment/update/${kod}`,
     currentEndpoint: (kod, key) => `${serverUrl}/api/goldfren/internal/vozidla/sortiment/assaigned/${kod}/type/${key}`,
     availableEndpoint: (kod, key) => `${serverUrl}/api/goldfren/internal/vozidla/sortiment/available/${kod}/type/${key}`,
     fields: [
@@ -347,7 +347,7 @@ export const dialogColumnsConfig = {
   // Vyrobce configuration
   vyrobce: {
     primaryKey: "kod",
-    editEndpoint: (kod) => `${serverUrl}/api/goldfren/internal/vozidla/vyrobce/update/${kod}`,
+    editEndpoint: (kod) => `${serverUrl}/api/goldfren/v2/vozidla/vyrobce/update/${kod}`,
     fields: [
       {key: "kod", label: "ID", type: "text", editable: false, show: false, dataType: "string", },
       {key: "nazev", label: "Název výrobce", type: "input", editable: true, show: true, dataType: "string", required: true},

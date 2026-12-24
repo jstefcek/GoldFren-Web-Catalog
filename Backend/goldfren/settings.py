@@ -158,7 +158,14 @@ REST_FRAMEWORK = {
         'anon': '60/min',
         'user': '120/min',
         'login': '10/min',
+        'account_write': '20/min',
+        'catalog_export': '12/min',
     },
+}
+
+# Invalidate access tokens when the account password has changed.
+SIMPLE_JWT = {
+    'CHECK_REVOKE_TOKEN': True,
 }
 
 # Database

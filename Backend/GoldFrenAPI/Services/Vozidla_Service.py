@@ -1,6 +1,17 @@
 # Business logic for the Vyrobce Service
 
-# Imports
+from django.db import transaction
+
+from GoldFrenAPI.Repositories.vehicles import (
+    PRODUCT_RELATIONS,
+    PUBLIC_VEHICLE_IDS,
+    add_assignments,
+    lock_vehicle,
+    remove_assignments,
+)
+from GoldFrenAPI.Services.catalog_cache import invalidate_vehicle_assignments_on_commit
+from goldfren.database import CATALOG_DB
+
 from GoldFrenAPI.Models.Vyrobce import Vyrobce
 from GoldFrenAPI.Models.Vozidlo import (
     FilteredVozidlo, 
@@ -18,9 +29,9 @@ from GoldFrenAPI.Services.Service_utils import (
     execute_update,
     insert_record
 )
-from GoldFrenAPI.utils.utils import change_category_label, change_sortiment_label
+from GoldFrenAPI.utils.utils import change_category_label
 
-def get_vyrobce_by_kategorie(kategorie_id: int, all_params: bool = False):
+def get_vyrobce_by_kategorie(kategorie_id: int, all_params: bool = False, states: bool = False):
     """
     Function to get all vyrobce by kategorie ID
     """
@@ -29,18 +40,22 @@ def get_vyrobce_by_kategorie(kategorie_id: int, all_params: bool = False):
 from d_vyrobce dv 
 left join c_kategorie ck on dv.kategorie = ck.kod"""
     
-    # Add filtering for specific kategorie
+    # Apply publication and category filters
+    conditions = []
+    params = []
+    if not states:
+        conditions.append("COALESCE(dv.publikovat, 1) = 1")
     if kategorie_id != "All":
-        query += " WHERE kategorie = %s"
+        conditions.append("dv.kategorie = %s")
+        params.append(kategorie_id)
+    if conditions:
+        query += " WHERE " + " AND ".join(conditions)
 
     # Add ordering
     query += " ORDER BY nazev ASC"
 
     # Get all vyrobce from the database based on kategorie ID or all vyrobce when not provided (set as "All")
-    if kategorie_id == "All":
-        records = get_filtered_records(sql_query=query, params=[])
-    else:
-        records = get_filtered_records(sql_query=query, params=[kategorie_id])
+    records = get_filtered_records(sql_query=query, params=params)
     vyrobce = []
     
     # Iterate through records
@@ -113,7 +128,9 @@ def get_vozidlo_filtered(kategorie_kod: int, vyrobce_kod: int = None, objem: str
     Function to get vozidlo by optional filters
     """
     # Prepare SQL query
-    query = "SELECT * FROM v_vozidla WHERE kategorie_kod = %s AND vyrobce_kod = %s"
+    query = f"""SELECT * FROM v_vozidla
+                WHERE kategorie_kod = %s AND vyrobce_kod = %s
+                  AND vozidlo_kod IN ({PUBLIC_VEHICLE_IDS})"""
     params = [kategorie_kod, vyrobce_kod]
 
     # Add optional filters to the query
@@ -166,7 +183,9 @@ def get_vozidlo_sortiment_all(vozidlo_id):
 
     # Iterate through views and fetch records
     for key, (view_name, model_class) in views.items():
-        sql_query = f"SELECT * FROM {view_name} WHERE vozidlo = %s"
+        sql_query = f"""SELECT * FROM {view_name}
+                        WHERE vozidlo = %s AND publikovat = 1
+                          AND vozidlo IN ({PUBLIC_VEHICLE_IDS})"""
         raw_records = get_filtered_records(sql_query, [vozidlo_id])
         
         # If records are found, create model instances and add to result
@@ -180,7 +199,7 @@ def get_vozidlo_sortiment_all(vozidlo_id):
     # If any records are found, return the result
     return result if result else None
 
-def get_vozidlo_by_category(kategorie_kod: int):
+def get_vozidlo_by_category(kategorie: str, states: bool = False):
     """
     Function would return all vehicles (vozidla) for a given category (kategorie_kod).
     Categories are given from c_kategorie table 
@@ -188,7 +207,9 @@ def get_vozidlo_by_category(kategorie_kod: int):
     # Prepare SQL query
     sql_query = """select * from v_vozidla_detail v 
                     where kategorie = %s"""
-    params = [kategorie_kod]
+    if not states:
+        sql_query += f" AND v.kod IN ({PUBLIC_VEHICLE_IDS})"
+    params = [kategorie]
     
     # Fetch records from the database
     records = get_filtered_records(sql_query=sql_query, params=params)
@@ -236,14 +257,15 @@ def update_vozidlo(vozidlo_id: int, data: dict):
         UPDATE d_vozidlo
         SET subkategorie = %s, vyrobce = %s,  
             typ = %s, oznaceni = %s, rok_od = %s, rok_do = %s, vykon = %s, 
-            objem = %s, poznamka = %s, publikovat = %s 
+            objem = %s, poznamka = %s, publikovat = %s, aktualizoval = %s, aktualizovano = NOW()
         WHERE kod = %s
     """
     # Prepare parameters for the query
     params = [
         data.get("subkategorie"), data.get("vyrobce"), data.get("typ"), 
         data.get("oznaceni"), data.get("rok_od"), data.get("rok_do"),
-        data.get("vykon"), data.get("objem"), data.get("poznamka"), data.get("publikovat", False), vozidlo_id
+        data.get("vykon"), data.get("objem"), data.get("poznamka"), data.get("publikovat", False),
+        data.get("aktualizoval"), vozidlo_id
     ]
     
     # Execute the update query
@@ -271,67 +293,25 @@ def create_vozidlo(data: dict):
     
     return new_id
 
-def update_vozidlo_sortiment(vozidlo_id: int, data: dict, ):
+def update_vozidlo_sortiment(vozidlo_id, changes, editor_id):
     """
-    Function would update vozidlo sortiment data
-    
-    Params:
-    - vozidlo_id: int - ID of the vozidlo to update sortiment for
-    - data: dict - Dictionary containing sortiment data to update, create or delete
+    Apply all product assignment changes for a vehicle in one catalog transaction.
     """
-    # Get who update the record
-    operation_status = False
-    aktualizoval_id = data.get("aktualizoval")
-    
-    # In cycle go through each sortiment type and update DB records
-    for sortiment_type, sortiment_operations in data.items():
-        # Skip the aktualizoval field
-        if sortiment_type == "aktualizoval":
-            continue
-        
-        # Construct table name 
-        sortiment_type = change_sortiment_label(sortiment_type)
-        table_name = f"c_vozidlo_{sortiment_type}"
-        
-        # Get record operation (INS, UPD, DEL)
-        for operation, item_values in sortiment_operations.items():
-            # Loop through items inside operation groups
-            for value in item_values:
-                # Get sortiment detailed values
-                sortiment_kod = value.get("kod", None)
-                sortiment_pos = value.get("pozice", None)
-                sortiment_new_pos = value.get("new_pozice", None)
+    with transaction.atomic(using=CATALOG_DB):
+        if not lock_vehicle(vozidlo_id):
+            return False
 
-                # Delete record if specified
-                if operation == "DEL":
-                    # Prepare DEL query
-                    del_query = f"""DELETE FROM {table_name} 
-                    WHERE vozidlo = %s 
-                    AND {sortiment_type} = %s
-                    AND pozice = %s"""
-                    
-                    # Prepare query params
-                    del_params = [vozidlo_id, sortiment_kod, sortiment_pos]
+        # Acquire relationship locks in a consistent order across requests
+        for category in sorted(changes):
+            operations = changes[category]
+            if operations.get("DEL"):
+                remove_assignments(vozidlo_id, category, operations["DEL"])
+            if operations.get("INS"):
+                add_assignments(vozidlo_id, category, operations["INS"], editor_id)
 
-                    # Execute query
-                    operation_status = execute_update(sql_query=del_query, params=del_params)
-                
-                # Insert new sortiment for vozidlo
-                elif operation == "INS":
-                    # Prepare INS query
-                    ins_query = f"""INSERT INTO {table_name} 
-                    (vozidlo, {sortiment_type}, pozice, aktualizovano, aktualizoval) 
-                    values (%s, %s, %s, CURRENT_TIMESTAMP(), %s)"""
-                    
-                    # Prepare query params
-                    ins_params = [vozidlo_id, sortiment_kod, sortiment_pos, aktualizoval_id]
+        invalidate_vehicle_assignments_on_commit(vozidlo_id)
+    return True
 
-                    # Execute sortiment insert
-                    insert_record(sql_query=ins_query, params=ins_params)
-                    operation_status = True
-                
-    # Return API status
-    return operation_status
 
 def get_vozidlo_sortiment_by_type(vozidlo_id: int, sortiment_type: str):
     """
@@ -361,23 +341,11 @@ def get_vozidlo_sortiment_by_type(vozidlo_id: int, sortiment_type: str):
             }
         ]
     """
-    # Map sortiment type and tables, parameters and link tables
-    tables = {
-        "adaptery": ("d_adapter", "c_vozidlo_adapter", "adapter"),
-        "desticky": ("d_desticka", "c_vozidlo_desticka", "desticka"),
-        "brzdice": ("d_brzdice", "c_vozidlo_brzdic", "brzdic"),
-        "hadicky": ("d_hadicka", "c_vozidlo_hadicka", "hadicka"),
-        "kotouce": ("d_kotouce", "c_vozidlo_kotouc", "kotouc"),
-        "prislusenstvi": ("d_prislusenstvi", "c_vozidlo_prislusenstvi", "prislusenstvi"),
-        "pumpy": ("d_pumpa", "c_vozidlo_pumpa", "pumpa"),
-    }
-
-    # Check if the provided sortiment type is valid
-    if sortiment_type not in tables:
+    if sortiment_type not in PRODUCT_RELATIONS:
         return None
 
-    # Get table names and attribute
-    table_data_name, table_link_name, sortiment = tables[sortiment_type]
+    table_data_name, sortiment = PRODUCT_RELATIONS[sortiment_type]
+    table_link_name = f"c_vozidlo_{sortiment}"
     
     # Prepare SQL query
     sql_query = f"""SELECT
@@ -438,23 +406,11 @@ def get_vozidlo_available_sortiment(vozidlo_id: int, sortiment_type: str):
             }
         ]
     """
-    # Map sortiment type and tables, parameters and link tables
-    tables = {
-        "adaptery": ("d_adapter", "c_vozidlo_adapter", "adapter"),
-        "desticky": ("d_desticka", "c_vozidlo_desticka", "desticka"),
-        "brzdice": ("d_brzdice", "c_vozidlo_brzdic", "brzdic"),
-        "hadicky": ("d_hadicka", "c_vozidlo_hadicka", "hadicka"),
-        "kotouce": ("d_kotouce", "c_vozidlo_kotouc", "kotouc"),
-        "prislusenstvi": ("d_prislusenstvi", "c_vozidlo_prislusenstvi", "prislusenstvi"),
-        "pumpy": ("d_pumpa", "c_vozidlo_pumpa", "pumpa"),
-    }
-
-    # Check if the provided sortiment type is valid
-    if sortiment_type not in tables:
+    if sortiment_type not in PRODUCT_RELATIONS:
         return None
-    
-    # Get table names and attribute
-    table_data_name, table_link_name, sortiment = tables[sortiment_type]
+
+    table_data_name, sortiment = PRODUCT_RELATIONS[sortiment_type]
+    table_link_name = f"c_vozidlo_{sortiment}"
     
     # Get vozidlo category
     vozidlo_kategorie_query = """SELECT ck.kod FROM d_vozidlo vz
@@ -475,7 +431,7 @@ WHERE vz.kod = %s"""
     cp.kod AS pozice
 FROM {table_data_name} da
 JOIN c_pozice cp ON da.sortiment = cp.sortiment
-WHERE COALESCE(da.kategorie, {vozidlo_kategorie}) = {vozidlo_kategorie}
+WHERE (da.kategorie = %s OR da.kategorie IS NULL)
   AND da.publikovat = 1
   AND NOT EXISTS (
         SELECT 1
@@ -487,7 +443,7 @@ WHERE COALESCE(da.kategorie, {vozidlo_kategorie}) = {vozidlo_kategorie}
 ORDER BY da.cislo_dilu ASC, cp.kod ASC"""
     
     # Fetch records from the database
-    filtered_components = get_filtered_records(sql_query, [vozidlo_id])
+    filtered_components = get_filtered_records(sql_query, [vozidlo_kategorie, vozidlo_id])
     
     # If records are found return else return None
     if filtered_components:

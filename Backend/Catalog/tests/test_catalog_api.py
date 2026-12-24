@@ -1,0 +1,166 @@
+import re
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import SimpleTestCase, override_settings
+from django.urls import resolve
+from PIL import Image
+from rest_framework.test import APIClient
+
+from GoldFrenAPI.Services.Image_Service import InvalidUpload, save_image_file
+from GoldFrenAPI.urls import urlpatterns as legacy_api_patterns
+
+
+def catalog_user(*, internal=False, active=True, superuser=False):
+    """Build a user with the catalog access flags needed by the API tests."""
+    groups = Mock()
+    groups.filter.return_value.exists.return_value = internal
+    return SimpleNamespace(
+        is_authenticated=True, is_active=active, is_superuser=superuser, groups=groups, pk=7,
+    )
+
+
+@override_settings(CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}})
+class CatalogPermissionTests(SimpleTestCase):
+    def setUp(self):
+        """Create a client for the catalog endpoints."""
+        cache.clear()
+        self.client = APIClient()
+        self.base = "/api/goldfren/internal"
+
+    def test_public_routes_reject_requests_for_unpublished_data(self):
+        """Deny unpublished lists, searches and relationships before reading the database."""
+        categories = {
+            "adaptery": "adapter", "brzdice": "brzdic", "desticky": "desticka",
+            "hadicky": "hadicka", "kotouce": "kotouc", "prislusenstvi": "prislusenstvi",
+            "pumpy": "pumpa",
+        }
+        for category, product in categories.items():
+            for route in ("", "filter", f"vozidla?{product}_id=1"):
+                path, _, query = route.partition("?")
+                with self.subTest(category=category, route=route):
+                    response = self.client.get(f"{self.base}/{category}/{path}?{query}&states=True")
+                    self.assertEqual(response.status_code, 403)
+
+    @patch("GoldFrenAPI.Views.Catalog_Page_View.disc_query", **{"return_value.page.return_value": (0, ())})
+    def test_only_active_internal_users_and_superusers_can_request_unpublished_discs(self, disc_query):
+        """Apply the catalog role check even when the caller uses the versioned route directly."""
+        for user, status in (
+            (catalog_user(), 403),
+            (catalog_user(internal=True, active=False), 403),
+            (catalog_user(internal=True), 200),
+            (catalog_user(superuser=True), 200),
+        ):
+            with self.subTest(user=user):
+                self.client.force_authenticate(user=user)
+                response = self.client.get("/api/goldfren/v2/kotouce/", {"states": "true"})
+                self.assertEqual(response.status_code, status)
+        self.assertEqual(disc_query.call_count, 2)
+
+    @patch("GoldFrenAPI.Views.Catalog_Page_View.disc_query", **{"return_value.page.return_value": (0, ())})
+    def test_false_publication_filter_does_not_require_authentication(self, disc_query):
+        """Treat an explicit false filter as a request for published rows."""
+        response = self.client.get("/api/goldfren/v2/kotouce/", {"states": "false"})
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(disc_query.call_args.kwargs["states"])
+
+    @patch("GoldFrenAPI.Views.Image_View.save_image_file", return_value="/GoldFren_Media/kotouce/image/7.png")
+    def test_upload_enforces_view_permissions(self, save_image):
+        """Reject anonymous and external uploads before the file service runs."""
+        for user, status in ((None, 401), (catalog_user(), 403), (catalog_user(internal=True), 200)):
+            with self.subTest(user=user):
+                if user is not None:
+                    self.client.force_authenticate(user=user)
+                response = self.client.post(f"{self.base}/image/", {
+                    "sortiment": "kotouce", "file_type": "image", "component_id": "7",
+                    "file_object": SimpleUploadedFile("test.png", b"fixture", content_type="image/png"),
+                })
+                self.assertEqual(response.status_code, status)
+        save_image.assert_called_once()
+
+    @patch("GoldFrenAPI.Views.Vozidla_View.update_vozidlo_sortiment", return_value=True)
+    def test_assignment_view_validates_operations_and_uses_authenticated_editor(self, update_assignments):
+        """Reject unknown operations before the transaction and ignore row-level audit input."""
+        self.client.force_authenticate(user=catalog_user(internal=True))
+        path = f"{self.base}/vozidla/sortiment/update/7"
+        invalid = self.client.put(path, {"adaptery": {"UPD": [{"kod": 2, "pozice": 3}]}}, format="json")
+        self.assertEqual(invalid.status_code, 400)
+        update_assignments.assert_not_called()
+
+        valid = self.client.put(path, {"adaptery": {"INS": [
+            {"kod": "2", "pozice": 3, "aktualizoval": 100, "source": "added_from_available"},
+        ]}}, format="json")
+        self.assertEqual(valid.status_code, 200)
+        update_assignments.assert_called_once_with(7, {"adaptery": {"INS": [{"kod": 2, "pozice": 3}]}}, 7)
+
+    def test_existing_api_operations_all_have_versioned_routes(self):
+        """Check that the v2 route tree covers every relative endpoint in the legacy API."""
+        for namespace in legacy_api_patterns:
+            for pattern in namespace.url_patterns:
+                relative = str(namespace.pattern) + str(pattern.pattern)
+                relative = re.sub(r"<int:\w+>", "7", relative)
+                relative = re.sub(r"<str:\w+>", "desticky", relative)
+                with self.subTest(path=relative):
+                    self.assertIsNotNone(resolve(f"/api/goldfren/v2/{relative}"))
+
+    @patch("GoldFrenAPI.Views.GA4_View.get_top_view_pages", return_value={"rows": []})
+    def test_versioned_metrics_reuse_cached_reports_and_validate_limits(self, report):
+        """Reuse matching reports and reject unbounded requests before calling analytics."""
+        self.client.force_authenticate(user=catalog_user(internal=True))
+        path = "/api/goldfren/v2/metrics/stats/pages"
+        self.assertEqual(self.client.get(path, {"days": 0}).status_code, 400)
+        self.assertEqual(self.client.get(path, {"limit": 101}).status_code, 400)
+        self.assertEqual(self.client.get(path, {"limit": 5}).json(), {"rows": []})
+        self.assertEqual(self.client.get(path, {"limit": 5}).json(), {"rows": []})
+        report.assert_called_once_with(days=30, limit=5)
+
+
+class CatalogUploadTests(SimpleTestCase):
+    def setUp(self):
+        """Use a temporary media root so the upload tests cannot modify the catalog."""
+        media_directory = TemporaryDirectory()
+        self.addCleanup(media_directory.cleanup)
+        self.media_root = Path(media_directory.name)
+        self.enterContext(override_settings(MEDIA_ROOT=self.media_root, MEDIA_URL="/GoldFren_Media/"))
+
+    @patch("GoldFrenAPI.Services.Image_Service.catalog_cursor")
+    def test_invalid_upload_keeps_previously_saved_media(self, cursor_context):
+        """Replace a photo only after the new raster file has been decoded and written."""
+        cursor_context.return_value.__enter__.return_value.fetchone.return_value = (1,)
+        image = BytesIO()
+        Image.new("RGB", (4, 4), "red").save(image, format="PNG")
+        url = save_image_file("kotouce", SimpleUploadedFile("valid.png", image.getvalue()), "image", "7")
+        target = self.media_root / "kotouce" / "image" / "7.png"
+        original = target.read_bytes()
+
+        with self.assertRaises(InvalidUpload):
+            save_image_file("kotouce", SimpleUploadedFile("broken.png", b"bad"), "image", "7")
+        self.assertEqual(url, "/GoldFren_Media/kotouce/image/7.png")
+        self.assertEqual(target.read_bytes(), original)
+        self.assertEqual(list(target.parent.iterdir()), [target])
+
+    @patch("GoldFrenAPI.Services.Image_Service.catalog_cursor")
+    def test_svg_upload_rejects_active_content_and_document_types(self, cursor_context):
+        """Accept static drawings and reject executable SVG or declared XML entities."""
+        cursor_context.return_value.__enter__.return_value.fetchone.return_value = (1,)
+        static = b'<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0 L2 2"/></svg>'
+        self.assertIn("7.svg", save_image_file("kotouce", SimpleUploadedFile("drawing.svg", static), "vector", "7"))
+
+        for invalid in (
+            static.replace(b"<path", b'<path onload="test()"'),
+            b"<!DOCTYPE svg>" + static,
+            static.replace(b"<path", b'<use href="https://example.test/drawing.svg#shape"/><path'),
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(InvalidUpload):
+                save_image_file("kotouce", SimpleUploadedFile("drawing.svg", invalid), "vector", "7")
+
+    def test_upload_destination_requires_a_known_category_and_numeric_id(self):
+        """Reject invalid destinations before checking the database or writing a file."""
+        for category, component in (("../kotouce", "7"), ("kotouce", "../7")):
+            with self.subTest(category=category, component=component), self.assertRaises(InvalidUpload):
+                save_image_file(category, SimpleUploadedFile("photo.png", b"fixture"), "image", component)

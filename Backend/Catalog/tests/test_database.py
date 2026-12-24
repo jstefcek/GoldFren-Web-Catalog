@@ -51,12 +51,14 @@ class CatalogCursorTests(SimpleTestCase):
         cursor_context.return_value.__exit__.assert_called_once()
 
     @patch("GoldFrenAPI.Services.Service_utils.catalog_cursor")
-    def test_insert_returns_the_id_from_the_same_cursor(self, cursor_context):
+    @patch("GoldFrenAPI.Services.Service_utils.invalidate_catalog_on_commit")
+    def test_insert_returns_the_id_from_the_same_cursor(self, invalidate_cache, cursor_context):
         cursor = cursor_context.return_value.__enter__.return_value
         cursor.lastrowid = 37
         self.assertEqual(insert_record("INSERT INTO d_vyrobce (nazev) VALUES (%s)", ("Výrobce",), True), 37)
         cursor.execute.assert_called_once_with("INSERT INTO d_vyrobce (nazev) VALUES (%s)", ("Výrobce",))
         cursor_context.return_value.__exit__.assert_called_once()
+        invalidate_cache.assert_called_once()
 
 
 class AdapterAttachmentTests(SimpleTestCase):

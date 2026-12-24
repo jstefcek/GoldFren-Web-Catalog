@@ -1,12 +1,13 @@
 # Kotouc RestAPI view definiton
 
 # Imports
-import json
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
-from GoldFrenAPI.Authentication.Auth_Permissions import IsInternalUser
-from django.http import JsonResponse, HttpResponseBadRequest
+from GoldFrenAPI.Authentication.Auth_Permissions import IsInternalUser, include_unpublished
+from django.http import JsonResponse
+from GoldFrenAPI.Views.Catalog_Write_View import publish_product, write_catalog_record
 from GoldFrenAPI.utils.utils import (
+    catalog_product_data,
     get_pagination,
     get_pagination_urls,
     get_total_count_with_params,
@@ -33,24 +34,24 @@ def get_kotouce(request):
         limit, page = get_pagination(request)
         
         # Try to get state parameter from request
-        states = bool(request.GET.get("states", False))
+        states = include_unpublished(request)
     
         # If limit is set to 0 return all adapters
         if limit == 0:
             kotouce_objects = get_all_kotouce(states=states)
             if kotouce_objects:
-                kotouce = [kotouc.to_dict() for kotouc in kotouce_objects]
+                kotouce = catalog_product_data(request, kotouce_objects)
                 return JsonResponse({
                         "count": len(kotouce),
                         "data": kotouce
                     }, status=200)
                 
         # Get destickas count
-        total_kotouce = get_total_count("d_kotouce", states=states)
+        total_kotouce = get_total_count("v_kotouc_detail", states=states)
         
         # If limit is set to a number, return paginated destickas
         kotouce_objects = get_all_kotouce(limit=limit, page=page, states=states)
-        kotouce = [kotouc.to_dict() for kotouc in kotouce_objects]
+        kotouce = catalog_product_data(request, kotouce_objects)
         
         # Construct next and previous page URLs
         next_url, prev_url = get_pagination_urls(request, limit, page, total_kotouce)
@@ -71,9 +72,9 @@ def get_kotouc_by_id(request, kotouc_id):
     """
     This function returns a single kotouc by ID.
     """
-    kotouc = get_kotouc(kotouc_id)
+    kotouc = get_kotouc(kotouc_id, states=include_unpublished(request))
     if kotouc:
-        return JsonResponse(kotouc.to_dict(), status=200)
+        return JsonResponse(catalog_product_data(request, [kotouc])[0], status=200)
     return JsonResponse({"error": "Kotouc not found"}, status=404)
 
 # Function to return kotouc that match specific parameters
@@ -107,7 +108,7 @@ def get_filtered_kotouc_view(request):
         limit, page = get_pagination(request)
         
         # Try to get state parameter from request
-        states = bool(request.GET.get("states", False))
+        states = include_unpublished(request)
     
         # If limit is set to 0 return all kotouce
         if limit == 0:
@@ -127,7 +128,7 @@ def get_filtered_kotouc_view(request):
             # Get filtered destickas count
             total_kotouce = get_total_count_with_params("""SELECT DISTINCT kod, cislo_dilu, obrazek, vektor, vnejsi_prumer, roztecny_prumer, vnitrni_prumer, tloustka, typ, pozice
                                                             FROM v_vozidlo_kotouc""", 
-                                                        states=states, filters=filters)
+                                                        states=states, filters=filters, vehicle_relationships=True)
             
             # Construct next and previous page URLs
             next_url, prev_url = get_pagination_urls(request, limit, page, total_kotouce)
@@ -150,6 +151,7 @@ def get_vozidla_for_kotouc_view(request):
     """
     This function returns vozidla for a specific kotouc.
     """
+    states = include_unpublished(request)
     try:
         # Get parameters from request
         kotouc_id = request.GET.get("kotouc_id", None)
@@ -159,12 +161,9 @@ def get_vozidla_for_kotouc_view(request):
         # Get pagination parameters from request
         limit, page = get_pagination(request)
         
-        # Try to get state parameter from request
-        states = bool(request.GET.get("states", False))
-        
         # If limit is set to 0 return all kotouc
         if limit == 0:
-            vozidla_objects = get_vozidla_for_kotouc(kotouc_id=kotouc_id)
+            vozidla_objects = get_vozidla_for_kotouc(states=states, kotouc_id=kotouc_id)
             if vozidla_objects:
                 vozidla = [vozidlo.to_dict() for vozidlo in vozidla_objects]
                 return JsonResponse({
@@ -179,7 +178,7 @@ def get_vozidla_for_kotouc_view(request):
         
             # Get filtered kotouc count
             total_kotouce = get_total_count_with_params("SELECT * FROM v_vozidlo_kotouc",
-                                                        states=states, filters={"kod": kotouc_id})
+                                                        states=states, filters={"kod": kotouc_id}, vehicle_relationships=True)
             
             # Construct next and previous page URLs
             next_url, prev_url = get_pagination_urls(request, limit, page, total_kotouce)
@@ -192,86 +191,26 @@ def get_vozidla_for_kotouc_view(request):
             
         return JsonResponse({"error": "No vozidla found for this kotouc"}, status=404)
     
-    except Exception as ex:
-        return JsonResponse({"error": f"Error fetching vozidla: {str(ex)}"}, status=500)
+    except ValueError:
+        return JsonResponse({"error": "Invalid pagination parameters."}, status=400)
 
 # Function to update an kotouc
-@api_view(['PUT'])
+@api_view(["PUT"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def update_kotouc_view(request, kotouc_id):
-    """
-    This function updates an existing adapter.
-    """
-    if request.method != "PUT":
-        return HttpResponseBadRequest("Invalid request method")
+    """Update an existing kotouc as an internal catalog user."""
+    return write_catalog_record(request, update_kotouc, "Kotouc", product_id=kotouc_id)
 
-    # Parse JSON request body
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
-    
-    # Get user id from request
-    user = request.user
-    data["aktualizoval"] = user.id
-    
-    # Update adapter
-    try:
-        success = update_kotouc(kotouc_id, data)
-    except Exception as ex:
-        print(ex)
 
-    if success:
-        return JsonResponse({"message": "Kotouc updated successfully"}, status=200)
-    return JsonResponse({"error": "Failed to update adapter"}, status=500)
-
-# Function to create a new adapter
-@api_view(['POST'])
+@api_view(["POST"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def create_kotouc_view(request):
-    """
-    This function creates a new kotouc.
-    """
-    if request.method != "POST":
-        return HttpResponseBadRequest("Invalid request method")
+    """Create a new kotouc as an internal catalog user."""
+    return write_catalog_record(request, create_kotouc, "Kotouc", id_field="adapter_id")
 
-    # Parse JSON request body
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
-    
-    # Get user id from request
-    user = request.user
-    data["aktualizoval"] = user.id
-    
-    # Create adapter
-    new_id = create_kotouc(data)
-    if new_id:
-        return JsonResponse({"message": "Kotouc created successfully", "adapter_id": new_id}, status=201)
-    return JsonResponse({"error": "Failed to create adapter"}, status=500)
 
-# Change state of publikovat
-@api_view(['PATCH'])
+@api_view(["PATCH"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def kotouc_publication_view(request, kotouc_id):
-    """
-    This function changes the state of publikovat for a kotouc.
-    """
-    if request.method != "PATCH":
-        return HttpResponseBadRequest("Invalid request method")
-
-    # Get params from request
-    try:
-        publikovat = request.GET.get("pbl", None)
-        if publikovat is None:
-            return JsonResponse({"error": "publikovat parameter is required"}, status=400)
-    except Exception as ex:
-        return JsonResponse({"error": f"There was a error getting publikovat parameter. Error: {ex}"}, status=400)
-    
-    # Update kotouc publication state
-    success = kotouc_publication(kotouc_id, publikovat)
-    
-    if success:
-        return JsonResponse({"message": f"Kotouc kod - {kotouc_id} - publication state updated successfully"}, status=200)
-    return JsonResponse({"error": "Failed to update kotouc publication state"}, status=500)
+    """Change the publication state of the selected kotouc."""
+    return publish_product(request, kotouc_publication, "Kotouc", kotouc_id)

@@ -48,6 +48,10 @@ export class AuthService {
     if (!securityUtils.validateJWTFormat(data.access)) {
       throw new Error("Invalid token format");
     }
+    if (!data.user?.isInternal || !data.user?.isActive || !Number.isInteger(data.expire) ||
+        data.expire * 1000 <= Date.now()) {
+      throw new Error("An active internal account is required");
+    }
 
     try {
         // Store in sessionStorage
@@ -100,7 +104,7 @@ export class AuthService {
       const headers = this.createHeaders(credentials);
 
       // Make the API request
-      const response = await fetch(`${serverUrl}/api/goldfren/internal/auth/`, {
+      const response = await fetch(`${serverUrl}/api/goldfren/v2/auth/`, {
         method: "POST",
         headers,
         signal: this.abortController.signal,

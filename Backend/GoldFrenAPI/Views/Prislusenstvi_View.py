@@ -1,12 +1,13 @@
 # Adapter RestAPI view definiton
 
 # Imports
-import json
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
-from GoldFrenAPI.Authentication.Auth_Permissions import IsInternalUser
-from django.http import JsonResponse, HttpResponseBadRequest
+from GoldFrenAPI.Authentication.Auth_Permissions import IsInternalUser, include_unpublished
+from django.http import JsonResponse
+from GoldFrenAPI.Views.Catalog_Write_View import publish_product, write_catalog_record
 from GoldFrenAPI.utils.utils import (
+    catalog_product_data,
     get_pagination,
     get_total_count,
     get_pagination_urls,
@@ -33,13 +34,13 @@ def get_prislusenstvi(request):
         limit, page = get_pagination(request)
         
         # Try to get state parameter from request
-        states = bool(request.GET.get("states", False))
+        states = include_unpublished(request)
     
         # If limit is set to 0 return all prislusenstvi
         if limit == 0:
             prislusenstvi_objects = get_all_prislusenstvi(states=states)
             if prislusenstvi_objects:
-                prislusenstvi = [prislusenstvi.to_dict() for prislusenstvi in prislusenstvi_objects]
+                prislusenstvi = catalog_product_data(request, prislusenstvi_objects)
                 return JsonResponse({
                     "count": len(prislusenstvi),
                     "data": prislusenstvi
@@ -50,7 +51,7 @@ def get_prislusenstvi(request):
         
         # If limit is set to a number, return paginated prislusenstvi
         prislusenstvi_objects = get_all_prislusenstvi(limit=limit, page=page, states=states)
-        prislusenstvi = [prislusenstvi.to_dict() for prislusenstvi in prislusenstvi_objects]
+        prislusenstvi = catalog_product_data(request, prislusenstvi_objects)
         
         # Construct next and previous page URLs
         next_url, prev_url = get_pagination_urls(request, limit, page, total_prislusenstvi)
@@ -72,9 +73,9 @@ def get_prislusenstvi_by_id(request, prislusenstvi_id):
     """
     This function returns a single prislusenstvi by ID.
     """
-    prislusenstvi = get_one_prislusenstvi(prislusenstvi_id)
+    prislusenstvi = get_one_prislusenstvi(prislusenstvi_id, states=include_unpublished(request))
     if prislusenstvi:
-        return JsonResponse(prislusenstvi.to_dict(), status=200)
+        return JsonResponse(catalog_product_data(request, [prislusenstvi])[0], status=200)
     return JsonResponse({"error": "Prislusenstvi not found"}, status=404)
 
 # Function to return prislusenstvi that match specific parameters
@@ -96,7 +97,7 @@ def get_filtered_prislusenstvi_view(request):
         limit, page = get_pagination(request)
         
         # Try to get state parameter from request
-        states = bool(request.GET.get("states", False))
+        states = include_unpublished(request)
     
         # If limit is set to 0 return all prislusenstvi
         if limit == 0:
@@ -113,12 +114,11 @@ def get_filtered_prislusenstvi_view(request):
         if prislusenstvi_objects:
             all_prislusenstvi = [prislusenstvi for prislusenstvi in prislusenstvi_objects]
             
-            # Get filtered prislusenstvi count
-            total_prislusenstvi = get_filtered_prislusenstvi("""SELECT DISTINCT kod, cislo_dilu, obrazek, vektor, typ, poznamka, popis, pozice
-                                                            FROM v_vozidlo_prislusenstvi
-                                                            """, 
-                                                        states=states, filters=filters)
-            
+            # Count the same catalog products returned by the filtered detail view
+            total_prislusenstvi = get_total_count_with_params(
+                "SELECT kod FROM v_prislusenstvi_detail", states=states, filters=filters,
+            )
+
             # Construct next and previous page URLs
             next_url, prev_url = get_pagination_urls(request, limit, page, total_prislusenstvi)
             return JsonResponse({
@@ -140,6 +140,7 @@ def get_vozidla_for_prislusenstvi_view(request):
     """
     This function returns vozidla for a specific prislusenstvi.
     """
+    states = include_unpublished(request)
     try:
         # Get parameters from request
         prislusenstvi_id = request.GET.get("prislusenstvi_id", None)
@@ -149,12 +150,9 @@ def get_vozidla_for_prislusenstvi_view(request):
         # Get pagination parameters from request
         limit, page = get_pagination(request)
         
-        # Try to get state parameter from request
-        states = bool(request.GET.get("states", False))
-        
         # If limit is set to 0 return all prislusenstvi
         if limit == 0:
-            vozidla_objects = get_vozidla_for_prislusenstvi(prislusenstvi_id=prislusenstvi_id)
+            vozidla_objects = get_vozidla_for_prislusenstvi(states=states, prislusenstvi_id=prislusenstvi_id)
             if vozidla_objects:
                 vozidla = [vozidlo.to_dict() for vozidlo in vozidla_objects]
                 return JsonResponse({
@@ -169,7 +167,7 @@ def get_vozidla_for_prislusenstvi_view(request):
         
             # Get filtered prislusenstvi count
             total_kotouce = get_total_count_with_params("SELECT * FROM v_vozidlo_prislusenstvi",
-                                                        states=states, filters={"kod": prislusenstvi_id})
+                                                        states=states, filters={"kod": prislusenstvi_id}, vehicle_relationships=True)
             
             # Construct next and previous page URLs
             next_url, prev_url = get_pagination_urls(request, limit, page, total_kotouce)
@@ -182,82 +180,26 @@ def get_vozidla_for_prislusenstvi_view(request):
             
         return JsonResponse({"error": "No vozidla found for this prislusenstvi"}, status=404)
     
-    except Exception as ex:
-        return JsonResponse({"error": f"Error fetching vozidla: {str(ex)}"}, status=500)
+    except ValueError:
+        return JsonResponse({"error": "Invalid pagination parameters."}, status=400)
 
 # Function to update an prislusenstvi
-@api_view(['PUT'])
+@api_view(["PUT"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def update_prislusenstvi_view(request, prislusenstvi_id):
-    """
-    This function updates an existing prislusenstvi.
-    """
-    if request.method != "PUT":
-        return HttpResponseBadRequest("Invalid request method")
-    
-    # Parse JSON request body
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
-    
-    # Get user id from request
-    user = request.user
-    data["aktualizoval"] = user.id
-    
-    # Update prislusenstvi
-    success = update_prislusenstvi(prislusenstvi_id, data)
-    if success:
-        return JsonResponse({"message": "Prislusenstvi updated successfully"}, status=200)
-    return JsonResponse({"error": "Failed to update prislusenstvi"}, status=500)
+    """Update an existing prislusenstvi as an internal catalog user."""
+    return write_catalog_record(request, update_prislusenstvi, "Prislusenstvi", product_id=prislusenstvi_id)
 
-# Function to create a new prislusenstvi
-@api_view(['POST'])
+
+@api_view(["POST"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def create_prislusenstvi_view(request):
-    """
-    This function creates a new prislusenstvi.
-    """
-    if request.method != "POST":
-        return HttpResponseBadRequest("Invalid request method")
+    """Create a new prislusenstvi as an internal catalog user."""
+    return write_catalog_record(request, create_prislusenstvi, "Prislusenstvi", id_field="prislusenstvi_id")
 
-    # Parse JSON request body
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
-    
-    # Get user id from request
-    user = request.user
-    data["aktualizoval"] = user.id
-    
-    # Create adapter
-    new_id = create_prislusenstvi(data)
-    if new_id:
-        return JsonResponse({"message": "Prislusenstvi created successfully", "prislusenstvi_id": new_id}, status=201)
-    return JsonResponse({"error": "Failed to create prislusenstvi"}, status=500)
 
-# Change state of publikovat
-@api_view(['PATCH'])
+@api_view(["PATCH"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def prislusenstvi_publication_view(request, prislusenstvi_id):
-    """
-    This function changes the state of publikovat for a prislusenstvi.
-    """
-    if request.method != "PATCH":
-        return HttpResponseBadRequest("Invalid request method")
-
-    # Get params from request
-    try:
-        publikovat = request.GET.get("pbl", None)
-        if publikovat is None:
-            return JsonResponse({"error": "Publikovat parameter is required"}, status=400)
-    except Exception as ex:
-        return JsonResponse({"error": f"There was a error getting publikovat parameter. Error: {ex}"}, status=400)
-    
-    # Update prislusenstvi publication state
-    success = prislusenstvi_publication(prislusenstvi_id, publikovat)
-    
-    if success:
-        return JsonResponse({"message": f"Prislusenstvi kod - {prislusenstvi_id} - publication state updated successfully"}, status=200)
-    return JsonResponse({"error": "Failed to update prislusenstvi publication state"}, status=500)
+    """Change the publication state of the selected prislusenstvi."""
+    return publish_product(request, prislusenstvi_publication, "Prislusenstvi", prislusenstvi_id)

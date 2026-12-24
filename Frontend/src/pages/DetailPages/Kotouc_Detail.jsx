@@ -5,7 +5,7 @@ const serverUrl = import.meta.env.VITE_API_URL;
 function kotouc_detail() {
   return (
     <div className="container mx-auto">
-      <Kotouc_Layout category="kotouc_detail" apiUrl={`${serverUrl}/api/goldfren/internal/kotouce/`} />
+      <Kotouc_Layout category="kotouc_detail" apiUrl={`${serverUrl}/api/goldfren/v2/kotouce/`} />
     </div>
   );
 }

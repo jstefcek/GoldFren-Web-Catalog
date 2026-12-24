@@ -1,12 +1,13 @@
 # Brzdice RestAPI view definiton
 
 # Imports
-import json
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
-from GoldFrenAPI.Authentication.Auth_Permissions import IsInternalUser
-from django.http import JsonResponse, HttpResponseBadRequest
+from GoldFrenAPI.Authentication.Auth_Permissions import IsInternalUser, include_unpublished
+from django.http import JsonResponse
+from GoldFrenAPI.Views.Catalog_Write_View import publish_product, write_catalog_record
 from GoldFrenAPI.utils.utils import (
+    catalog_product_data,
     get_pagination,
     get_total_count,
     get_pagination_urls,
@@ -33,12 +34,12 @@ def get_brzdice(request):
         limit, page = get_pagination(request)
         
         # Try to get state parameter from request
-        states = bool(request.GET.get("states", False))
+        states = include_unpublished(request)
         
         # If limit is set to 0 return all adapters
         if limit == 0:
             brzdice_objects = get_all_brzdice(states=states)
-            brzdice = [brzdic.to_dict() for brzdic in brzdice_objects]
+            brzdice = catalog_product_data(request, brzdice_objects)
             return JsonResponse({
                 "count": len(brzdice),
                 "data": brzdice
@@ -49,7 +50,7 @@ def get_brzdice(request):
         
         # If limit is set to a number, return paginated adapters
         brzdice_objects = get_all_brzdice(limit=limit, page=page, states=states)
-        brzdice = [brzdic.to_dict() for brzdic in brzdice_objects]
+        brzdice = catalog_product_data(request, brzdice_objects)
         
         # Construct next and previous page URLs
         next_url, prev_url = get_pagination_urls(request, limit, page, total_brzidce)
@@ -71,9 +72,9 @@ def get_brzdic_by_id(request, brzdic_id):
     """
     This function returns a single brzdic by ID.
     """
-    brzdic = get_brzdic(brzdic_id)
+    brzdic = get_brzdic(brzdic_id, states=include_unpublished(request))
     if brzdic:
-        return JsonResponse(brzdic.to_dict(), status=200)
+        return JsonResponse(catalog_product_data(request, [brzdic])[0], status=200)
     return JsonResponse({"error": "Brzdic not found"}, status=404)
 
 # Function to return brzdice that match specific parameters
@@ -100,7 +101,7 @@ def get_filtered_brzdice_view(request):
         limit, page = get_pagination(request)
         
         # Try to get state parameter from request
-        states = bool(request.GET.get("states", False))
+        states = include_unpublished(request)
     
         # If limit is set to 0 return all filtered brzdice
         if limit == 0:
@@ -119,7 +120,7 @@ def get_filtered_brzdice_view(request):
             
             # Get filtered brzdice count
             total_brzdice = get_total_count_with_params("SELECT DISTINCT kod, cislo_dilu, obrazek, vektor, pozice, pocet_pistku, typ_uchyceni FROM v_vozidlo_brzdic", 
-                                                        states=states, filters=filters)
+                                                        states=states, filters=filters, vehicle_relationships=True)
             
             # Construct next and previous page URLs
             next_url, prev_url = get_pagination_urls(request, limit, page, total_brzdice)
@@ -143,6 +144,7 @@ def get_vozidla_for_brzdic_view(request):
     """
     This function returns vozidla for a specific brzdic.
     """
+    states = include_unpublished(request)
     try:
         # Get parameters from request
         brzdic_id = request.GET.get("brzdic_id", None)
@@ -150,12 +152,9 @@ def get_vozidla_for_brzdic_view(request):
         # Get pagination parameters from request
         limit, page = get_pagination(request)
         
-        # Try to get state parameter from request
-        states = bool(request.GET.get("states", False))
-        
         # If limit is set to 0 return all adapters
         if limit == 0:
-            brzdice_objects = get_vozidla_for_brzdic(brzdic_id=brzdic_id)
+            brzdice_objects = get_vozidla_for_brzdic(states=states, brzdic_id=brzdic_id)
             if brzdice_objects:
                 brzdic = [brzdic.to_dict() for brzdic in brzdice_objects]
                 return JsonResponse({
@@ -170,7 +169,7 @@ def get_vozidla_for_brzdic_view(request):
         
             # Get filtered adapters count
             total_vozidla_brzdice = get_total_count_with_params("SELECT * FROM v_vozidlo_brzdic",
-                                                        states=states, filters={"kod": brzdic_id})
+                                                        states=states, filters={"kod": brzdic_id}, vehicle_relationships=True)
             
             # Construct next and previous page URLs
             next_url, prev_url = get_pagination_urls(request, limit, page, total_vozidla_brzdice)
@@ -184,82 +183,26 @@ def get_vozidla_for_brzdic_view(request):
             
         return JsonResponse({"error": "No vozidla found for this brzdic"}, status=404)
     
-    except Exception as ex:
-        return JsonResponse({"error": f"Error fetching vozidla: {str(ex)}"}, status=500)
+    except ValueError:
+        return JsonResponse({"error": "Invalid pagination parameters."}, status=400)
 
 # Function to update an adapter
-@api_view(['PUT'])
+@api_view(["PUT"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def update_brzdic_view(request, brzdic_id):
-    """
-    This function updates an existing brzdic.
-    """
-    if request.method != "PUT":
-        return HttpResponseBadRequest("Invalid request method")
-    
-    # Parse JSON request body
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
-    
-    # Get user id from request
-    user = request.user
-    data["aktualizoval"] = user.id
-    
-    # Update brzdic
-    success = update_brzdic(brzdic_id, data)
-    if success:
-        return JsonResponse({"message": "Brzdic updated successfully"}, status=200)
-    return JsonResponse({"error": "Failed to update brdzic"}, status=500)
+    """Update an existing brzdic as an internal catalog user."""
+    return write_catalog_record(request, update_brzdic, "Brzdic", product_id=brzdic_id)
 
-# Function to create a new brzdic
-@api_view(['POST'])
+
+@api_view(["POST"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def create_brzdic_view(request):
-    """
-    This function creates a new brzdic.
-    """
-    if request.method != "POST":
-        return HttpResponseBadRequest("Invalid request method")
+    """Create a new brzdic as an internal catalog user."""
+    return write_catalog_record(request, create_brzdic, "Brzdic", id_field="brzdic_id")
 
-    # Parse JSON request body
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
-    
-    # Get user id from request
-    user = request.user
-    data["aktualizoval"] = user.id
-    
-    # Create brzdic
-    new_id = create_brzdic(data)
-    if new_id:
-        return JsonResponse({"message": "Brzdic created successfully", "brzdic_id": new_id}, status=201)
-    return JsonResponse({"error": "Failed to create brzdic"}, status=500)
 
-# Change state of publikovat
-@api_view(['PATCH'])
+@api_view(["PATCH"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def brzdic_publication_view(request, brzdic_id):
-    """
-    This function changes the state of publikovat for a brzdic.
-    """
-    if request.method != "PATCH":
-        return HttpResponseBadRequest("Invalid request method")
-
-    # Get params from request
-    try:
-        publikovat = request.GET.get("pbl", None)
-        if publikovat is None:
-            return JsonResponse({"error": "publikovat parameter is required"}, status=400)
-    except Exception as ex:
-        return JsonResponse({"error": f"There was a error getting publikovat parameter. Error: {ex}"}, status=400)
-    
-    # Update brzdic publication state
-    success = brzdice_publication(brzdic_id, publikovat)
-    
-    if success:
-        return JsonResponse({"message": f"Brzdic kod - {brzdic_id} - publication state updated successfully"}, status=200)
-    return JsonResponse({"error": "Failed to update brzdic publication state"}, status=500)
+    """Change the publication state of the selected brzdic."""
+    return publish_product(request, brzdice_publication, "Brzdic", brzdic_id)

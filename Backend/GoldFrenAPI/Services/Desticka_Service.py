@@ -1,6 +1,8 @@
 # Business logic for the Desticka Service
 
 # Imports
+from GoldFrenAPI.Repositories.pads import get_pad_search
+from GoldFrenAPI.Repositories.vehicles import PUBLIC_VEHICLE_IDS
 from GoldFrenAPI.Models.Desticky import Desticka, MaterialInfo, KonkurenceDetail, VozidloDesticka
 from datetime import datetime
 from GoldFrenAPI.Services.Service_utils import (
@@ -11,7 +13,7 @@ from GoldFrenAPI.Services.Service_utils import (
     get_records
 )
 from GoldFrenAPI.utils.utils import (
-    prepare_sql_filters, change_category_label
+    change_category_label
 )
 
 # Function to get all desticka records
@@ -82,9 +84,10 @@ def get_desticky(limit: int = None, page: int = None, states: bool = False):
     return desticky
 
 # Get desticka by ID
-def get_desticka(desticka_id: int):
+def get_desticka(desticka_id: int, states: bool = False):
+    """Return one product detail using the requested publication scope."""
     # Get item by ID from the database
-    record = get_item_by_id(sql_view="v_desticka_detail", item_id=desticka_id)
+    record = get_item_by_id(sql_view="v_desticka_detail", item_id=desticka_id, states=states)
 
     # Check if record exists
     if record:
@@ -199,66 +202,22 @@ def create_desticka(data: dict):
     return new_id
 
 # Change state of publikovat
-def desticka_publication(desticka_id: int, publikovat: int):
-    state = set_publication_state(sql_table="d_desticka", publikovat=publikovat, item_id=desticka_id)
+def desticka_publication(desticka_id: int, publikovat: int, editor_id=None):
+    """Save the publication flag and the ID of the catalog editor."""
+    state = set_publication_state(sql_table="d_desticka", publikovat=publikovat, item_id=desticka_id, editor_id=editor_id)
     return state
 
 # Find specific brzdic by given parameters
-def get_filtered_desticky(limit: int = None, page: int = None, states: bool = False, filters: dict = None):
-    # Prepare SQL query and add kod
-    query = """
-    SELECT kod, cislo_dilu, obrazek, vektor, material, konkurence_sbs, konkurence_ebc, konkurence_ferodo, 
-    konkurence_a2z, konkurence_rapco, konkurence_grove, konkurence_cleveland, konkurence_matco, 
-    oem_cisla, GROUP_CONCAT(DISTINCT pozice ORDER BY pozice SEPARATOR ', ') AS pozice
-    FROM v_vozidlo_desticka
+def get_filtered_desticky(limit: int = None, page: int = 1, states: bool = False, filters: dict = None):
     """
-    params = []
-    filter_condition = []
+    Return the count and rows for a search that groups positions by brake pad.
+    """
+    return get_pad_search(filters, states, limit, page)
 
-    # Apply publication filter 
-    filter_condition.append("publikovat in (0,1)" if states else "Publikovat = 1")
-    filter_condition, params = prepare_sql_filters(filters=filters, filter_condition=filter_condition, params=params)
-
-    # Append filters to base query
-    if filter_condition:
-        query += " WHERE " + " AND ".join(filter_condition)
-    
-    # Add GROUP BY clause
-    query += """ GROUP BY kod, cislo_dilu, obrazek, vektor, material, konkurence_sbs, konkurence_ebc, konkurence_ferodo, 
-    konkurence_a2z, konkurence_rapco, konkurence_grove, konkurence_cleveland, konkurence_matco, oem_cisla"""
-    
-    # Execute query and get records
-    records = get_records(sql_query=query, params=params, limit=limit, page=page)
-    if not records:
-        return None
-    
-    # Prepare data and return if someting found
-    desticky = []
-    for record in records:
-        desticka = {
-            "kod": record["kod"],
-            "cislo_dilu": record["cislo_dilu"],
-            "obrazek": record["obrazek"],
-            "vektor": record["vektor"],
-            "pozice": record["pozice"],
-            "oem_cisla": record["oem_cisla"],
-            "material": record["material"],
-            "konkurence_sbs": record["konkurence_sbs"],
-            "konkurence_ebc": record["konkurence_ebc"],
-            "konkurence_ferodo": record["konkurence_ferodo"],
-            "konkurence_a2z": record["konkurence_a2z"],
-            "konkurence_rapco": record["konkurence_rapco"],
-            "konkurence_grove": record["konkurence_grove"],
-            "konkurence_cleveland": record["konkurence_cleveland"],
-            "konkurence_matco": record["konkurence_matco"],
-        }
-        desticky.append(desticka)
-    
-    # Return list of matching desticky dictionaries
-    return desticky if desticky else None
 
 # Get vozidla for specific desticka
 def get_vozidla_for_desticka(limit: int = None, page: int = None, states: bool = False, desticka_id: int = None):
+    """Return vehicle assignments for the selected brake pad."""
     # Prepare SQL query and add kod
     query = """
     SELECT *
@@ -267,6 +226,8 @@ def get_vozidla_for_desticka(limit: int = None, page: int = None, states: bool =
     """
     params = [desticka_id]
     query += " AND publikovat in (0,1)" if states else " AND Publikovat = 1"
+    if not states:
+        query += f" AND vozidlo IN ({PUBLIC_VEHICLE_IDS})"
     query += " ORDER BY vyrobce ASC, oznaceni_vozidla ASC"
 
     # Execute query and get records

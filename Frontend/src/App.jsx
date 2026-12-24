@@ -180,7 +180,7 @@ function App() {
           <Route element={<AdminLayout />}>
             {/* Main Dashboard and users page */}
             <Route path="/admin/dashboard" element={<MainDashboard />} />
-            <Route path="/admin/users" element={<Users_Detail />} />
+            <Route path="/admin/users" element={<ProtectedRoute permission="canViewUsers"><Users_Detail /></ProtectedRoute>} />
             
             {/* Sortiment and vehicle pages */}
             <Route path="/admin/manufacturer-data" element={<VyrobceSortimentPage />} />

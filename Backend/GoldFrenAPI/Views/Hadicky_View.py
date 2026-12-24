@@ -1,12 +1,13 @@
 # Adapter RestAPI view definiton
 
 # Imports
-import json
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
-from GoldFrenAPI.Authentication.Auth_Permissions import IsInternalUser
-from django.http import JsonResponse, HttpResponseBadRequest
+from GoldFrenAPI.Authentication.Auth_Permissions import IsInternalUser, include_unpublished
+from django.http import JsonResponse
+from GoldFrenAPI.Views.Catalog_Write_View import publish_product, write_catalog_record
 from GoldFrenAPI.utils.utils import (
+    catalog_product_data,
     get_pagination,
     get_total_count,
     get_pagination_urls,
@@ -33,13 +34,13 @@ def get_hadicky(request):
         limit, page = get_pagination(request)
         
         # Try to get state parameter from request
-        states = bool(request.GET.get("states", False))
+        states = include_unpublished(request)
     
         # If limit is set to 0 return all adapters
         if limit == 0:
             hadicky_objects = get_all_hadicky(states=states)
             if hadicky_objects:
-                hadicky = [hadicka.to_dict() for hadicka in hadicky_objects]
+                hadicky = catalog_product_data(request, hadicky_objects)
                 return JsonResponse({
                     "count": len(hadicky),
                     "data": hadicky
@@ -50,7 +51,7 @@ def get_hadicky(request):
         
         # If limit is set to a number, return paginated hadicky
         hadicky_objects = get_all_hadicky(limit=limit, page=page, states=states)
-        hadicky = [hadicka.to_dict() for hadicka in hadicky_objects]
+        hadicky = catalog_product_data(request, hadicky_objects)
         
         # Construct next and previous page URLs
         next_url, prev_url = get_pagination_urls(request, limit, page, total_hadicky)
@@ -71,9 +72,9 @@ def get_hadicka_by_id(request, hadicka_id):
     """
     This function returns a single hadicka by ID.
     """
-    hadicka = get_hadicka(hadicka_id)
+    hadicka = get_hadicka(hadicka_id, states=include_unpublished(request))
     if hadicka:
-        return JsonResponse(hadicka.to_dict(), status=200)
+        return JsonResponse(catalog_product_data(request, [hadicka])[0], status=200)
     return JsonResponse({"error": "Hadicka not found"}, status=404)
 
 # Function to return hadicky that match specific parameters
@@ -95,7 +96,7 @@ def get_filtered_hadicky_view(request):
         limit, page = get_pagination(request)
         
         # Try to get state parameter from request
-        states = bool(request.GET.get("states", False))
+        states = include_unpublished(request)
     
         # If limit is set to 0 return all hadicky
         if limit == 0:
@@ -115,7 +116,7 @@ def get_filtered_hadicky_view(request):
             # Get filtered hadicky count
             total_hadicky = get_total_count_with_params("""SELECT DISTINCT kod, cislo_dilu, obrazek, vektor, poznamka, pozice
                                                             FROM v_vozidlo_hadicka""", 
-                                                        states=states, filters=filters)
+                                                        states=states, filters=filters, vehicle_relationships=True)
             
             # Construct next and previous page URLs
             next_url, prev_url = get_pagination_urls(request, limit, page, total_hadicky)
@@ -139,6 +140,7 @@ def get_vozidla_for_hadicka_view(request):
     """
     This function returns vozidla for a specific hadicka.
     """
+    states = include_unpublished(request)
     try:
         # Get parameters from request
         hadicka_id = request.GET.get("hadicka_id", None)
@@ -146,12 +148,9 @@ def get_vozidla_for_hadicka_view(request):
         # Get pagination parameters from request
         limit, page = get_pagination(request)
         
-        # Try to get state parameter from request
-        states = bool(request.GET.get("states", False))
-        
         # If limit is set to 0 return all hadicka
         if limit == 0:
-            vozidla_objects = get_vozidla_for_hadicka(hadicka_id=hadicka_id)
+            vozidla_objects = get_vozidla_for_hadicka(states=states, hadicka_id=hadicka_id)
             if vozidla_objects:
                 vozidla = [vozidlo.to_dict() for vozidlo in vozidla_objects]
                 return JsonResponse({
@@ -166,7 +165,7 @@ def get_vozidla_for_hadicka_view(request):
         
             # Get filtered hadicky count
             total_hadicky = get_total_count_with_params("SELECT * FROM v_vozidlo_hadicka",
-                                                        states=states, filters={"kod": hadicka_id})
+                                                        states=states, filters={"kod": hadicka_id}, vehicle_relationships=True)
             
             # Construct next and previous page URLs
             next_url, prev_url = get_pagination_urls(request, limit, page, total_hadicky)
@@ -179,82 +178,26 @@ def get_vozidla_for_hadicka_view(request):
             
         return JsonResponse({"error": "No vozidla found for this hadicka"}, status=404)
     
-    except Exception as ex:
-        return JsonResponse({"error": f"Error fetching vozidla: {str(ex)}"}, status=500)
+    except ValueError:
+        return JsonResponse({"error": "Invalid pagination parameters."}, status=400)
 
 # Function to update an hadicka
-@api_view(['PUT'])
+@api_view(["PUT"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def update_hadicka_view(request, hadicka_id):
-    """
-    This function updates an existing hadicka.
-    """
-    if request.method != "PUT":
-        return HttpResponseBadRequest("Invalid request method")
-    
-    # Parse JSON request body
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
-    
-    # Get user id from request
-    user = request.user
-    data["aktualizoval"] = user.id
-    
-    # Update hadicka
-    success = update_hadicka(hadicka_id, data)
-    if success:
-        return JsonResponse({"message": "Hadicka updated successfully"}, status=200)
-    return JsonResponse({"error": "Failed to update hadicka"}, status=500)
+    """Update an existing hadicka as an internal catalog user."""
+    return write_catalog_record(request, update_hadicka, "Hadicka", product_id=hadicka_id)
 
-# Function to create a new hadicka
-@api_view(['POST'])
+
+@api_view(["POST"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def create_hadicka_view(request):
-    """
-    This function creates a new hadicka.
-    """
-    if request.method != "POST":
-        return HttpResponseBadRequest("Invalid request method")
+    """Create a new hadicka as an internal catalog user."""
+    return write_catalog_record(request, create_hadicka, "Hadicka", id_field="hadicka_id")
 
-    # Parse JSON request body
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
-    
-    # Get user id from request
-    user = request.user
-    data["aktualizoval"] = user.id
-    
-    # Create adapter
-    new_id = create_hadicka(data)
-    if new_id:
-        return JsonResponse({"message": "Hadicka created successfully", "hadicka_id": new_id}, status=201)
-    return JsonResponse({"error": "Failed to create hadicka"}, status=500)
 
-# Change state of publikovat
-@api_view(['PATCH'])
+@api_view(["PATCH"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def hadicka_publication_view(request, hadicka_id):
-    """
-    This function changes the state of publikovat for a hadicka.
-    """
-    if request.method != "PATCH":
-        return HttpResponseBadRequest("Invalid request method")
-
-    # Get params from request
-    try:
-        publikovat = request.GET.get("pbl", None)
-        if publikovat is None:
-            return JsonResponse({"error": "publikovat parameter is required"}, status=400)
-    except Exception as ex:
-        return JsonResponse({"error": f"There was a error getting publikovat parameter. Error: {ex}"}, status=400)
-    
-    # Update hadicka publication state
-    success = hadicka_publication(hadicka_id, publikovat)
-    
-    if success:
-        return JsonResponse({"message": f"Hadicka kod - {hadicka_id} - publication state updated successfully"}, status=200)
-    return JsonResponse({"error": "Failed to update hadicka publication state"}, status=500)
+    """Change the publication state of the selected hadicka."""
+    return publish_product(request, hadicka_publication, "Hadicka", hadicka_id)

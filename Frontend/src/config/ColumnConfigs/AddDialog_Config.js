@@ -6,7 +6,7 @@ export const dialogColumnsConfig = {
     // Configuration for the dialog columns
     // User configuration
     users: {
-        addEndpoint: () => `${serverUrl}/api/goldfren/internal/users/register`,
+        addEndpoint: () => `${serverUrl}/api/goldfren/v2/users/register/`,
         fields: [
             {key: "username", label: "Uživatelské jméno", placeholder: "", type: "input", editable: false, show: true, dataType: "string", },
             {key: "first_name", label: "Křestní jméno", placeholder: "Zadejte křestní jméno", type: "input", editable: true, show: true, dataType: "string", required: true },
@@ -20,7 +20,7 @@ export const dialogColumnsConfig = {
 
     // Adaptery configuration
     adaptery: {
-        addEndpoint: () => `${serverUrl}/api/goldfren/internal/adaptery/create`,
+        addEndpoint: () => `${serverUrl}/api/goldfren/v2/adaptery/create`,
         fields: [
           {key: "cislo_dilu", label: "Označení dílu", placeholder: "Zadejte označení brzdového adaptéru", type: "text", editable: true, show: true, dataType: "string", required: true },
           {key: "obrazek", label: "Obrázek adaptéru", type: "image", editable: true, show: true, dataType: "image", },
@@ -38,7 +38,7 @@ export const dialogColumnsConfig = {
 
       // Brzdice configuration
       brzdice: {
-        addEndpoint: () => `${serverUrl}/api/goldfren/internal/brzdice/create`,
+        addEndpoint: () => `${serverUrl}/api/goldfren/v2/brzdice/create`,
         fields: [
           {key: "cislo_dilu", label: "Označení dílu", placeholder: "Zadejte označení brzdiče", type: "text", editable: true, show: true, dataType: "string", required: true },
           {key: "obrazek", label: "Obrázek brzdiče", type: "image", editable: true, show: true, dataType: "image", },
@@ -54,7 +54,7 @@ export const dialogColumnsConfig = {
     
       // Desticky configuration
       desticky: {
-        addEndpoint: () => `${serverUrl}/api/goldfren/internal/desticky/create`,
+        addEndpoint: () => `${serverUrl}/api/goldfren/v2/desticky/create`,
         fields: [
           {key: "cislo_dilu", label: "Označení dílu", placeholder: "Zadejte označení brzdové destičky", type: "text", editable: true, show: true, dataType: "string", required: true },
           {key: "obrazek", label: "Obrázek destičky", type: "image", editable: true, show: true, dataType: "image", },
@@ -122,7 +122,7 @@ export const dialogColumnsConfig = {
     
       // Kotouce configuration
       kotouce: {
-        addEndpoint: () => `${serverUrl}/api/goldfren/internal/kotouce/create`,
+        addEndpoint: () => `${serverUrl}/api/goldfren/v2/kotouce/create`,
         fields: [
           {key: "cislo_dilu", label: "Označení dílu", type: "text", placeholder: "Zadejte označení brzdového kotouče", editable: true, show: true, dataType: "string", required: true },
           {key: "obrazek", label: "Obrázek kotouče", type: "image", editable: true, show: true, dataType: "image", },
@@ -142,7 +142,7 @@ export const dialogColumnsConfig = {
     
       // Hadicky configuration
       hadicky: {
-        addEndpoint: () => `${serverUrl}/api/goldfren/internal/hadicky/create`,
+        addEndpoint: () => `${serverUrl}/api/goldfren/v2/hadicky/create`,
         fields: [
           {key: "cislo_dilu", label: "Označení dílu", placeholder: "Zadejte číslo brzdové hadičky", type: "text", editable: true, show: true, dataType: "string", required: true  },
           {key: "obrazek", label: "Obrázek hadičky", type: "image", editable: true, show: true, dataType: "image", },
@@ -156,7 +156,7 @@ export const dialogColumnsConfig = {
     
       // Pumpy configuration
       pumpy: {
-        addEndpoint: () => `${serverUrl}/api/goldfren/internal/pumpy/create`,
+        addEndpoint: () => `${serverUrl}/api/goldfren/v2/pumpy/create`,
         fields: [
           {key: "cislo_dilu", label: "Označení dílu", placeholder: "Zadejte označení brzdové pumpy", type: "text", editable: true, show: true, dataType: "string", required: true },
           {key: "obrazek", label: "Obrázek pumpy", type: "image", editable: true, show: true, dataType: "image", },
@@ -171,7 +171,7 @@ export const dialogColumnsConfig = {
     
       // Prislusenstvi configuration
       prislusenstvi: {
-        addEndpoint: () => `${serverUrl}/api/goldfren/internal/prislusenstvi/create`,
+        addEndpoint: () => `${serverUrl}/api/goldfren/v2/prislusenstvi/create`,
         fields: [
           {key: "cislo_dilu", label: "Označení dílu", placeholder: "Zadejte označení příslušenství", type: "text", editable: true, show: true, dataType: "string", required: true },
           {key: "obrazek", label: "Obrázek příslušenství", type: "image", editable: true, show: true, dataType: "image", },
@@ -185,7 +185,7 @@ export const dialogColumnsConfig = {
     
       // Vehicle configuration
       vozidla: {
-        addEndpoint: () => `${serverUrl}/api/goldfren/internal/vozidla/create`,
+        addEndpoint: () => `${serverUrl}/api/goldfren/v2/vozidla/create`,
         fields: [
           {key: "nazev_modelu", label: "Model vozidla", placeholder: "Model vozidla", type: "input", editable: false, show: true, dataType: "string", },
           {key: "kategorie", label: "Kategorie vozidla", placeholder: "Vyberte kategorii vozidla", value: SelectValueConfig.kategorie_vozidel, type: "select", editable: true, show: true, dataType: "string", required: true },
@@ -204,7 +204,7 @@ export const dialogColumnsConfig = {
 
       // Vyrobce configuration
       vyrobce: {
-        addEndpoint: () => `${serverUrl}/api/goldfren/internal/vozidla/vyrobce/create`,
+        addEndpoint: () => `${serverUrl}/api/goldfren/v2/vozidla/vyrobce/create`,
         fields: [
           {key: "nazev", label: "Název výrobce", type: "input", placeholder: "Zadejte název výrobce", editable: true, show: true, dataType: "string", required: true},
           {key: "kategorie", label: "Kategorie výrobce", placeholder: "Vyberte kategorii výrobce", value: SelectValueConfig.kategorie_vozidel, type: "select", editable: true, show: true, dataType: "string", required: true},

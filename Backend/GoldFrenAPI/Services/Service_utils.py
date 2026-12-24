@@ -6,17 +6,22 @@ import logging
 from django.db import DatabaseError
 
 from Components.MySQL import catalog_cursor, fetch_records
+from GoldFrenAPI.Services.catalog_cache import invalidate_catalog_on_commit
 
 logger = logging.getLogger(__name__)
 
 
-def set_publication_state(sql_table: str, publikovat: int, item_id: int):
+def set_publication_state(sql_table: str, publikovat: int, item_id: int, editor_id: int = None):
     """
     Function to change the publication state of an item in the database.
     """
+    if editor_id is None:
+        return execute_update(f"UPDATE {sql_table} SET publikovat = %s WHERE kod = %s", (publikovat, item_id))
     return execute_update(
-        f"UPDATE {sql_table} SET publikovat = %s WHERE kod = %s",
-        (publikovat, item_id),
+        f"""UPDATE {sql_table}
+            SET publikovat = %s, aktualizoval = %s, aktualizovano = CURRENT_TIMESTAMP()
+            WHERE kod = %s""",
+        (publikovat, editor_id, item_id),
     )
 
 
@@ -28,13 +33,14 @@ def get_all_items(sql_view: str, limit: int = None, page: int = None, states: bo
     return get_records(f"SELECT * FROM {sql_view} WHERE {publication}", limit=limit, page=page)
 
 
-def get_item_by_id(sql_view: str, item_id: int):
+def get_item_by_id(sql_view: str, item_id: int, states: bool = False):
     """
     Function to get a single item by ID.
     """
     try:
+        publication = "Publikovat IN (0, 1)" if states else "Publikovat = 1"
         with catalog_cursor() as cursor:
-            cursor.execute(f"SELECT * FROM {sql_view} WHERE kod = %s AND Publikovat = 1", (item_id,))
+            cursor.execute(f"SELECT * FROM {sql_view} WHERE kod = %s AND {publication}", (item_id,))
             record = cursor.fetchone()
             return dict(zip((column[0] for column in cursor.description), record)) if record else None
     except DatabaseError:
@@ -48,9 +54,13 @@ def execute_update(sql_query: str, params: tuple):
     try:
         with catalog_cursor() as cursor:
             cursor.execute(sql_query, params)
-            return True
-    except DatabaseError:
-        logger.error("Catalog update failed.")
+            changed = cursor.rowcount > 0
+    except DatabaseError as error:
+        logger.error("Catalog update failed.", extra={"error_type": type(error).__name__})
+        return None
+    if changed:
+        invalidate_catalog_on_commit()
+    return changed
 
 
 def insert_record(sql_query: str, params: tuple, return_id: bool = False):
@@ -60,10 +70,12 @@ def insert_record(sql_query: str, params: tuple, return_id: bool = False):
     try:
         with catalog_cursor() as cursor:
             cursor.execute(sql_query, params)
-            if return_id:
-                return cursor.lastrowid
-    except DatabaseError:
-        logger.error("Catalog insert failed.")
+            inserted_id = cursor.lastrowid if return_id else None
+    except DatabaseError as error:
+        logger.error("Catalog insert failed.", extra={"error_type": type(error).__name__})
+        return None
+    invalidate_catalog_on_commit()
+    return inserted_id
 
 
 def get_filtered_records(sql_query: str, params: list):

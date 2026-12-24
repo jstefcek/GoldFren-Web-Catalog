@@ -80,7 +80,7 @@ export default function AccountLayout() {
 
   try {
     const response = await fetch(
-      `${serverUrl}/api/goldfren/internal/users/change_password/`,
+      `${serverUrl}/api/goldfren/v2/users/change_password/`,
       {
         method: "POST",
         headers: {
@@ -112,7 +112,8 @@ export default function AccountLayout() {
     } else {
       setMessage({
         type: "error",
-        text: result.message || result.error || "Chyba při změně hesla",
+        text: result.old_password?.[0] || result.new_password?.[0] || result.message || result.error ||
+          result.detail || "Chyba při změně hesla",
       });
     }
   } catch (error) {

@@ -1,10 +1,19 @@
-import os, json
+import hashlib
+import json
+import logging
+import os
+
+from django.core.cache import cache
+from django.db import DatabaseError, IntegrityError
 from django.http import JsonResponse
 from rest_framework.decorators import api_view, permission_classes
-from django.core.cache import cache
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
-from django.http import JsonResponse, HttpResponseBadRequest
-from GoldFrenAPI.Authentication.Auth_Permissions import IsInternalUser
+
+from GoldFrenAPI.Authentication.Auth_Permissions import IsInternalUser, has_catalog_access
+from GoldFrenAPI.Serializers.vehicles import VehicleAssignmentsField
+from GoldFrenAPI.Views.Catalog_Write_View import write_catalog_record
+from GoldFrenAPI.Services.catalog_cache import catalog_revision, vehicle_assignments_cache_key
 from GoldFrenAPI.Services.Vozidla_Service import (
     get_vyrobce_by_kategorie,
     get_vozidlo_filtered,
@@ -19,21 +28,41 @@ from GoldFrenAPI.Services.Vozidla_Service import (
     get_vozidlo_available_sortiment
 )
 
+logger = logging.getLogger(__name__)
+
 # Cache timeout settings
 CACHE_TIMEOUT = int(os.getenv("DJANGO_CACHE_TIMEOUT", 86400))
+VEHICLE_CATEGORIES = {
+    "automobily": "Auto",
+    "motocykly": "Motocykl",
+    "motokary": "Motokáry",
+    "kola": "Kolo",
+    "letadla": "Letadlo",
+    "prumysl": "Průmysl",
+}
+
+
+def vehicle_cache_key(scope, *filters):
+    """Build a cache key from the visibility scope, catalog revision and filters."""
+    filter_key = hashlib.sha256(json.dumps(filters).encode()).hexdigest()
+    return f"catalog:{scope}:{catalog_revision()}:{filter_key}"
+
 
 @api_view(['GET'])
 def get_vyrobce_names(request):
+    """Return manufacturers with full details available to catalog staff."""
     # Get the kategorie_kod from the request
     kategorie_kod = request.GET.get("kategorie_kod")
     all_params = request.GET.get("all_params", "false").lower() == "true"
+    if all_params and not has_catalog_access(request.user):
+        raise PermissionDenied("Manufacturer administration requires internal access.")
     
     # Set default kategorie_kod if not provided (Return all vyrobce)
     if not kategorie_kod:
         kategorie_kod = "All"
 
-    # If not cached, fetch the vyrobce names from the database
-    vyrobce_objects = get_vyrobce_by_kategorie(kategorie_kod, all_params=all_params)
+    # Fetch manufacturers directly using the requested detail level
+    vyrobce_objects = get_vyrobce_by_kategorie(kategorie_kod, all_params=all_params, states=all_params)
     if vyrobce_objects:
         vyrobce_list = [v.to_dict() for v in vyrobce_objects]
         return JsonResponse(vyrobce_list, safe=False, status=200)
@@ -41,6 +70,7 @@ def get_vyrobce_names(request):
 
 @api_view(['GET'])
 def get_vozidlo_filtered_view(request):
+    """Find published vehicles that match the manufacturer and model filters."""
     # Get the parameters from the request
     kategorie_kod = request.GET.get("kategorie_kod")
     vyrobce_kod = request.GET.get("vyrobce")
@@ -53,7 +83,9 @@ def get_vozidlo_filtered_view(request):
         return JsonResponse({"error": "kategorie_kod and vyrobce_kod are required"}, status=400)
 
     # Check if there is a cached version of the vozidlo data
-    cache_key = f"vozidlo_filtered_{kategorie_kod}_{vyrobce_kod}_{objem}_{model}_{rok_vyroby}"
+    cache_key = vehicle_cache_key(
+        "published:vehicle-filter", kategorie_kod, vyrobce_kod, objem, model, rok_vyroby,
+    )
     cached_data = cache.get(cache_key)
     if cached_data:
         return JsonResponse(cached_data, safe=False, status=200)
@@ -68,6 +100,7 @@ def get_vozidlo_filtered_view(request):
 
 @api_view(['GET'])
 def get_vozidlo_sortiment_view(request):
+    """Return published product assignments for a published vehicle."""
     # Get the vozidlo_kod from the request
     vozidlo_kod = request.GET.get("vozidlo_kod")
     if not vozidlo_kod:
@@ -79,7 +112,7 @@ def get_vozidlo_sortiment_view(request):
         return JsonResponse({"error": "vozidlo_kod must be an integer"}, status=400)
 
     # Check if there is a cached version of the vozidlo sortiment data
-    cache_key = f"vozidlo_sortiment_{vozidlo_id}"
+    cache_key = vehicle_assignments_cache_key(vozidlo_id)
     cached_data = cache.get(cache_key)
     if cached_data:
         return JsonResponse(cached_data, safe=False, status=200)
@@ -94,49 +127,36 @@ def get_vozidlo_sortiment_view(request):
 
 @api_view(['GET'])
 def get_vozidlo_by_category_view(request):
-    # Get the kategorie from the request
-    kategorie = request.GET.get("kategorie_kod")
-    if not kategorie:
-        return JsonResponse({"error": "kategorie is required"}, status=400)
-    
-    # Set the kategorie kod to specific value
-    if kategorie == "automobily":
-        kategorie = "Auto"
-        kategorie_kod = 2
-    elif kategorie == "motocykly":
-        kategorie = "Motocykl"
-        kategorie_kod = 1
-    elif kategorie == "motokary":
-        kategorie = "Motokary"
-        kategorie_kod = 6
-    elif kategorie == "kola":
-        kategorie = "Kolo"
-        kategorie_kod = 3
-    elif kategorie == "letadla":
-        kategorie = "Letadlo"
-        kategorie_kod = 4
-    elif kategorie == "prumysl":
-        kategorie = "Prumysl"
-        kategorie_kod = 5
+    """Return the vehicles in a category using the caller's catalog visibility."""
+    category = VEHICLE_CATEGORIES.get(request.GET.get("kategorie_kod"))
+    if not category:
+        return JsonResponse({"error": "Valid kategorie_kod is required"}, status=400)
 
-    # Check if there is a cached version of the vozidlo data
-    cache_key = f"vozidlo_by_category_{kategorie_kod}"
-    
+    # Keep administrative data in a separate cache entry
+    states = has_catalog_access(request.user)
+    scope = "internal:vehicle-category" if states else "published:vehicle-category"
+    cache_key = vehicle_cache_key(scope, category)
     cached_data = cache.get(cache_key)
-    if cached_data:
+    if cached_data is not None:
         return JsonResponse(cached_data, safe=False, status=200)
 
-    # If not cached, fetch the vozidlo data from the database
-    vozidla_objects = get_vozidlo_by_category(kategorie)
-    if vozidla_objects:
-        vozidla_list = [v.to_dict() for v in vozidla_objects]
-        cache.set(cache_key, vozidla_list, timeout=CACHE_TIMEOUT)
-        return JsonResponse(vozidla_list, safe=False, status=200)
-    
-    return JsonResponse({"error": "Vozidla not found"}, status=404)
+    vehicles = get_vozidlo_by_category(category, states=states)
+    if not vehicles:
+        return JsonResponse({"error": "Vozidla not found"}, status=404)
+
+    data = [vehicle.to_dict().copy() for vehicle in vehicles]
+    if not states:
+        for record in data:
+            for field in ("aktualizoval", "aktualizovano", "poznamka"):
+                record.pop(field, None)
+    cache.set(cache_key, data, timeout=CACHE_TIMEOUT)
+    return JsonResponse(data, safe=False, status=200)
+
 
 @api_view(['GET'])
+@permission_classes([IsInternalUser])
 def get_vozidlo_sortiment_type_view(request, vozidlo_id, sortiment_type):
+    """List existing assignments of one product type for catalog staff."""
     # Check if parameters are provided
     if not vozidlo_id or not sortiment_type:
         return JsonResponse({"error": "vozidlo_id and sortiment_type are required"}, status=400)
@@ -148,7 +168,9 @@ def get_vozidlo_sortiment_type_view(request, vozidlo_id, sortiment_type):
     return JsonResponse({"error": "Vozidlo sortiment not found"}, status=404)
 
 @api_view(['GET'])
+@permission_classes([IsInternalUser])
 def get_vozidlo_available_sortiment_view(request, vozidlo_id, sortiment_type):
+    """List eligible assignments of one product type for catalog staff."""
     # Check if parameters are provided
     if not vozidlo_id or not sortiment_type:
         return JsonResponse({"error": "vozidlo_id and sortiment_type are required"}, status=400)
@@ -159,121 +181,54 @@ def get_vozidlo_available_sortiment_view(request, vozidlo_id, sortiment_type):
         return JsonResponse(vozidlo_sortiment, safe=False, status=200)
     return JsonResponse({"error": "Vozidlo sortiment not found"}, status=404)
 
-@api_view(['PUT'])
+@api_view(["PUT"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def update_vozidlo_view(request, vozidlo_id):
-    # Get the data from the request
-    data = request.data
+    """Update a vehicle and record the authenticated editor."""
+    return write_catalog_record(request, update_vozidlo, "Vozidlo", product_id=vozidlo_id)
 
-    # Validate the required fields
-    required_fields = ["subkategorie", "vyrobce", "typ", "oznaceni", "rok_od", "rok_do", "vykon", "objem", "publikovat"]
-    for field in required_fields:
-        if field not in data:
-            return JsonResponse({"error": f"{field} is required"}, status=400)
 
-    # Update the vozidlo in the database
-    try:
-        success = update_vozidlo(vozidlo_id, data)
-
-        # Clear kategorie cache and return 200
-        if success:
-            cache.delete(f"vozidlo_by_category_{data.get('kategorie')}")
-            return JsonResponse({"message": "Vozidlo updated successfully"}, status=200)
-
-        return JsonResponse({"error": "Failed to update Vozidlo"}, status=400)
-    except Exception as e:
-        return JsonResponse({"error": str(e)}, status=500)
-    
-@api_view(['PUT'])
+@api_view(["PUT"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def update_vyrobce_view(request, vyrobce_kod):
-    # Check vyrobce kod if is provided
-    if not vyrobce_kod:
-        return JsonResponse({"error": "vyrobce_kod is required"}, status=400)
+    """Update the manufacturer as the authenticated editor."""
+    return write_catalog_record(request, update_vyrobce, "Vyrobce", product_id=vyrobce_kod)
 
-    # Get the data to update from the request
-    data = request.data
-    if not data:
-        return JsonResponse({"error": "No data provided"}, status=400)
-    
-    # Get user id from request
-    user = request.user
-    data["aktualizoval"] = user.id
-
-    # Update the vyrobce
-    status = update_vyrobce(vyrobce_kod, data)
-    if status:
-        return JsonResponse({"message": "Vyrobce updated successfully"}, status=200)
-    return JsonResponse({"error": "Failed to update vyrobce"}, status=400)
 
 @api_view(['PUT'])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def update_vozidlo_sortiment_view(request, vozidlo_id):
-    """
-    This function update sortiment records for given vozidlo id
-    """
-    # Check vyrobce kod if is provided
-    if not vozidlo_id:
-        return JsonResponse({"error": "vozidlo_id is required"}, status=400)
-    
-    # Get the data to update from the request
-    data = request.data
-    if not data:
-        return JsonResponse({"error": "No sortiment data provided"}, status=400)
-    
-    # Get user id from request
-    user = request.user
-    data["aktualizoval"] = user.id
-    
-    # Update the vyrobce
-    status = update_vozidlo_sortiment(vozidlo_id, data)
-    if status:
-        return JsonResponse({"message": "Vozidlo sortiment updated successfully"}, status=200)
-    return JsonResponse({"error": "Failed to update vozidlo sortiment"}, status=400)
-    
-@api_view(['POST'])
+    """Validate and save the complete set of vehicle assignment changes."""
+    try:
+        changes = VehicleAssignmentsField().run_validation(request.data)
+    except ValidationError as error:
+        return JsonResponse({"error": error.detail}, status=400)
+
+    try:
+        updated = update_vozidlo_sortiment(vozidlo_id, changes, request.user.pk)
+    except IntegrityError:
+        return JsonResponse({"error": "Conflicting or invalid vehicle assignment"}, status=409)
+    except DatabaseError as error:
+        logger.error(
+            "Vehicle assignment update failed",
+            extra={"vehicle_id": vozidlo_id, "error_type": type(error).__name__},
+        )
+        return JsonResponse({"error": "Failed to update vozidlo sortiment"}, status=500)
+
+    if not updated:
+        return JsonResponse({"error": "Vozidlo not found"}, status=404)
+    return JsonResponse({"message": "Vozidlo sortiment updated successfully"}, status=200)
+
+
+@api_view(["POST"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def create_vozidlo_view(request):
-    """
-    This function creates a new vozidlo in DB.
-    """
-    if request.method != "POST":
-        return HttpResponseBadRequest("Invalid request method")
+    """Create a catalog vehicle and return its generated ID."""
+    return write_catalog_record(request, create_vozidlo, "Vozidlo", id_field="vozidlo_id")
 
-    # Parse JSON request body
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
-    
-    # Get user id from request
-    user = request.user
-    data["aktualizoval"] = user.id
-    
-    # Create vozidlo
-    new_id = create_vozidlo(data)
-    if new_id:
-        return JsonResponse({"message": "Vozidlo created successfully", "vozidlo_id": new_id}, status=201)
-    return JsonResponse({"error": "Failed to create vozidlo"}, status=500)
 
-@api_view(['POST'])
+@api_view(["POST"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def create_vyrobce_view(request):
-    if request.method != "POST":
-        return HttpResponseBadRequest("Invalid request method")
-    
-    # Get the data to create from the request
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
-    
-    # Get user id from request
-    user = request.user
-    data["aktualizoval"] = user.id
-
-    # Create the vyrobce
-    new_id = create_vyrobce(data)
-    if new_id:
-        return JsonResponse({"message": "Vyrobce created successfully", "vyrobce_id": new_id}, status=201)
-    return JsonResponse({"error": f"Failed to create vyrobce: {new_id}"}, status=400)
+    """Create a catalog manufacturer and return its generated ID."""
+    return write_catalog_record(request, create_vyrobce, "Vyrobce", id_field="vyrobce_id")

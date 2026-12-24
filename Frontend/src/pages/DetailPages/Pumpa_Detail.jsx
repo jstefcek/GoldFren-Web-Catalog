@@ -5,7 +5,7 @@ const serverUrl = import.meta.env.VITE_API_URL;
 function pumpa_detail() {
   return (
     <div className="container mx-auto">
-      <Hadicka_Layout category="pumpa_detail" apiUrl={`${serverUrl}/api/goldfren/internal/pumpy/`} />
+      <Hadicka_Layout category="pumpa_detail" apiUrl={`${serverUrl}/api/goldfren/v2/pumpy/`} />
     </div>
   );
 }
