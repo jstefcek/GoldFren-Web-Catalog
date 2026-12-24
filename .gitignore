@@ -1,4 +1,5 @@
-.DS_Store
+# macOS Finder metadata
+.[Dd][Ss]_[Ss][Tt][Oo][Rr][Ee]
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
@@ -164,10 +165,12 @@ cython_debug/
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
 /Backend/GoldFren_Media
-.DS_Store
 logs/django.log.*
 Backend/Keys/ga4_key.json
-.DS_Store
 
 # Local database backups
 /backups/
+
+# Local V2 database secret files
+/.secrets/
+/backup/

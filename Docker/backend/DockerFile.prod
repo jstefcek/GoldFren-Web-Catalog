@@ -11,6 +11,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy project files
 COPY ./Backend /goldfren
+COPY ./SQL /goldfren-dataset
 
 # Create logs directory
 RUN mkdir -p /goldfren/logs
@@ -19,4 +20,4 @@ RUN mkdir -p /goldfren/logs
 EXPOSE 8000
 
 # Start Gunicorn server
-CMD ["gunicorn", "--config", "gunicorn.conf.py", "GoldFren.wsgi:application"]
+CMD ["gunicorn", "--config", "gunicorn.conf.py", "goldfren.wsgi:application"]

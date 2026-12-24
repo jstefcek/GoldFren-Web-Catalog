@@ -21,3 +21,9 @@ loglevel = "info"
 # Enable output capturing
 capture_output = True
 enable_stdio_inheritance = False
+
+def pre_fork(server, worker):
+    # Preloaded Django must never pass the parent's SQL sockets to a worker.
+    from django.db import connections
+
+    connections.close_all()

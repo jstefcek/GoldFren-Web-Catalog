@@ -1,27 +1,24 @@
--- Switch to the database
-USE goldfren_data;
-
 -- View structure for view 'v_adapter_detail'
-CREATE OR REPLACE VIEW v_adapter_detail AS
-SELECT a.kod, s.nazev as sortiment, k.nazev as kategorie, a.obrazek, a.vektor, a.cislo_dilu, a.typ, a.prumer, a.popis, aa.typ_uchyceni, aa.roztec_brzdic, a.poznamka, a.publikovat, a.aktualizovano, a.aktualizoval 
-FROM d_adapter a 
+CREATE SQL SECURITY INVOKER VIEW v_adapter_detail AS
+SELECT a.kod, s.nazev as sortiment, k.nazev as kategorie, a.obrazek, a.vektor, a.cislo_dilu, a.typ, a.prumer, a.popis, aa.typ_uchyceni, aa.roztec_brzdic, a.poznamka, a.publikovat, a.aktualizovano, a.aktualizoval
+FROM d_adapter a
 LEFT JOIN c_sortiment s on s.kod = a.sortiment
 LEFT JOIN c_kategorie k on k.kod = a.kategorie
 LEFT JOIN d_adapter_attachment aa on a.kod = aa.adapter_kod;
 
 -- View structure for view 'v_brzdice_detail'
-CREATE OR REPLACE VIEW v_brzdice_detail AS
+CREATE SQL SECURITY INVOKER VIEW v_brzdice_detail AS
 SELECT b.kod, s.nazev as sortiment, k.nazev as kategorie, b.obrazek, b.vektor, b.cislo_dilu, b.popis, b.typ_uchyceni, b.pocet_pistku, b.poznamka, b.publikovat, b.aktualizovano, b.aktualizoval
 FROM d_brzdice b
 LEFT JOIN c_sortiment s on s.kod = b.sortiment
 LEFT JOIN c_kategorie k on k.kod = b.kategorie;
 
 -- View structure for view 'v_desticka_detail'
-CREATE OR REPLACE VIEW v_desticka_detail AS
-SELECT d.kod, s.nazev as sortiment, k.nazev as kategorie, d.obrazek, d.vektor, d.cislo_dilu, dt.nazev as typ, d.plech_a_material, d.plech_a_tloustka, d.plech_a_matrice, d.plech_b_material, 
-d.plech_b_tloustka, d.plech_b_matrice, d.izolator_a_material, d.izolator_a_tloustka, d.izolator_a_matrice, d.izolator_b_material, d.izolator_b_tloustka, 
-d.izolator_b_matrice, d.segment_a_material, d.segment_a_tloustka, d.segment_a_matrice, d.segment_b_material, d.segment_b_tloustka, d.segment_b_matrice, 
-d.konkurence_sbs, d.konkurence_ebc, d.konkurence_ferodo, d.konkurence_a2z, d.konkurence_rapco, d.konkurence_grove, d.konkurence_cleveland, d.konkurence_matco, 
+CREATE SQL SECURITY INVOKER VIEW v_desticka_detail AS
+SELECT d.kod, s.nazev as sortiment, k.nazev as kategorie, d.obrazek, d.vektor, d.cislo_dilu, dt.nazev as typ, d.plech_a_material, d.plech_a_tloustka, d.plech_a_matrice, d.plech_b_material,
+d.plech_b_tloustka, d.plech_b_matrice, d.izolator_a_material, d.izolator_a_tloustka, d.izolator_a_matrice, d.izolator_b_material, d.izolator_b_tloustka,
+d.izolator_b_matrice, d.segment_a_material, d.segment_a_tloustka, d.segment_a_matrice, d.segment_b_material, d.segment_b_tloustka, d.segment_b_matrice,
+d.konkurence_sbs, d.konkurence_ebc, d.konkurence_ferodo, d.konkurence_a2z, d.konkurence_rapco, d.konkurence_grove, d.konkurence_cleveland, d.konkurence_matco,
 d.material, d.poznamka, d.oem_cisla, d.obchodni_nazev, d.publikovat, d.aktualizovano, d.aktualizoval
 FROM d_desticka d
 LEFT JOIN c_sortiment s on s.kod = d.sortiment
@@ -29,20 +26,20 @@ LEFT JOIN c_kategorie k on k.kod = d.kategorie
 LEFT JOIN c_desticka_typ dt on dt.kod = d.typ;
 
 -- View structure for view 'v_kotouc_detail'
-CREATE OR REPLACE VIEW v_kotouc_detail AS
-SELECT * FROM 
-	(SELECT k.kod, k.cislo_dilu, s.nazev as sortiment, ka.nazev as kategorie, k.obrazek, k.vektor, kt.nazev as typ, 
-	k.konkurence_braking, k.konkurence_ngbrakes, k.od, k.hd, k.id, k.thk, k.poznamka, 
+CREATE SQL SECURITY INVOKER VIEW v_kotouc_detail AS
+SELECT * FROM
+	(SELECT k.kod, k.cislo_dilu, s.nazev as sortiment, ka.nazev as kategorie, k.obrazek, k.vektor, kt.nazev as typ,
+	k.konkurence_braking, k.konkurence_ngbrakes, k.od, k.hd, k.id, k.thk, k.poznamka,
 	k.publikovat, k.aktualizovano, k.aktualizoval
 	FROM d_kotouce k
 	LEFT JOIN c_sortiment s on s.kod = k.sortiment
 	LEFT JOIN c_kategorie ka on ka.kod = k.kategorie
 	LEFT JOIN c_kotouc_typ kt on kt.kod = k.typ
 	UNION
-	SELECT k.kod, CONCAT(k.cislo_dilu, '-', ckv.varianta) as cislo_dilu, s.nazev as sortiment, ka.nazev as kategorie, k.obrazek, COALESCE(CONCAT(NULLIF(ckv.obrazek, ''), '.svg'), k.vektor) as vektor, kt.nazev as typ, 
-	k.konkurence_braking, k.konkurence_ngbrakes, k.od, k.hd, k.id, k.thk, k.poznamka, 
+	SELECT k.kod, CONCAT(k.cislo_dilu, '-', ckv.varianta) as cislo_dilu, s.nazev as sortiment, ka.nazev as kategorie, k.obrazek, COALESCE(CONCAT(NULLIF(ckv.obrazek, ''), '.svg'), k.vektor) as vektor, kt.nazev as typ,
+	k.konkurence_braking, k.konkurence_ngbrakes, k.od, k.hd, k.id, k.thk, k.poznamka,
 	k.publikovat, k.aktualizovano, k.aktualizoval
-	FROM d_kotouce k 
+	FROM d_kotouce k
 	JOIN c_kotouc_varianta ckv ON ckv.kotouc = k.kod
 	LEFT JOIN c_sortiment s on s.kod = k.sortiment
 	LEFT JOIN c_kategorie ka on ka.kod = k.kategorie
@@ -50,28 +47,28 @@ SELECT * FROM
 ORDER BY kotouce.cislo_dilu ASC;
 
 -- View structure for view 'v_pumpy_detail'
-CREATE OR REPLACE VIEW v_pumpy_detail AS
-SELECT p.kod, s.nazev as sortiment, k.nazev as kategorie, p.obrazek, p.vektor, p.cislo_dilu, p.prumer, p.popis, p.poznamka, p.publikovat, p.aktualizovano, p.aktualizoval 
+CREATE SQL SECURITY INVOKER VIEW v_pumpy_detail AS
+SELECT p.kod, s.nazev as sortiment, k.nazev as kategorie, p.obrazek, p.vektor, p.cislo_dilu, p.prumer, p.popis, p.poznamka, p.publikovat, p.aktualizovano, p.aktualizoval
 FROM d_pumpa p
 LEFT JOIN c_sortiment s on s.kod = p.sortiment
 LEFT JOIN c_kategorie k on k.kod = p.kategorie;
 
 -- View structure for view 'v_hadicky_detail'
-CREATE OR REPLACE VIEW v_hadicky_detail AS
-SELECT h.kod, s.nazev as sortiment, k.nazev as kategorie, h.obrazek, h.vektor, h.cislo_dilu, h.popis, h.poznamka, h.publikovat, h.aktualizovano, h.aktualizoval 
+CREATE SQL SECURITY INVOKER VIEW v_hadicky_detail AS
+SELECT h.kod, s.nazev as sortiment, k.nazev as kategorie, h.obrazek, h.vektor, h.cislo_dilu, h.popis, h.poznamka, h.publikovat, h.aktualizovano, h.aktualizoval
 FROM d_hadicka h
 LEFT JOIN c_sortiment s on s.kod = h.sortiment
 LEFT JOIN c_kategorie k on k.kod = h.kategorie;
 
 -- View structure for view 'v_prislusenstvi_detail'
-CREATE OR REPLACE VIEW v_prislusenstvi_detail AS
-SELECT p.kod, s.nazev as sortiment, k.nazev as kategorie, p.obrazek, p.vektor, p.cislo_dilu, p.typ, p.popis, p.poznamka, p.publikovat, p.aktualizovano, p.aktualizoval 
+CREATE SQL SECURITY INVOKER VIEW v_prislusenstvi_detail AS
+SELECT p.kod, s.nazev as sortiment, k.nazev as kategorie, p.obrazek, p.vektor, p.cislo_dilu, p.typ, p.popis, p.poznamka, p.publikovat, p.aktualizovano, p.aktualizoval
 FROM d_prislusenstvi p
 LEFT JOIN c_sortiment s on s.kod = p.sortiment
 LEFT JOIN c_kategorie k on k.kod = p.kategorie;
 
 -- Create view for vozidlo adapter data
-CREATE OR REPLACE VIEW v_vozidlo_adapter AS
+CREATE SQL SECURITY INVOKER VIEW v_vozidlo_adapter AS
 WITH pos AS (
   SELECT
     vk.adapter,
@@ -104,7 +101,7 @@ SELECT
   ad.vektor,
   vz.rok_od,
   vz.rok_do,
-  pos.pozice,        
+  pos.pozice,
   ad.publikovat
 FROM pos
 JOIN v_adapter_detail ad ON ad.kod = pos.adapter
@@ -115,7 +112,7 @@ JOIN c_kategorie ka      ON ka.kod = sk.kategorie
 ORDER BY ad.cislo_dilu ASC;
 
 -- Create view for vozidlo desticky data
-CREATE OR REPLACE VIEW v_vozidlo_desticka AS
+CREATE SQL SECURITY INVOKER VIEW v_vozidlo_desticka AS
 WITH pozice AS (
   SELECT
     vd.desticka,
@@ -131,24 +128,24 @@ SELECT
   ka.nazev AS kategorie,
   sk.nazev AS subkategorie,
   vr.nazev AS vyrobce,
-  pz.vozidlo,                                  
+  pz.vozidlo,
   CONCAT(
     vr.nazev, ' ',
     IFNULL(CONCAT(vz.typ,' '),''),
     IFNULL(CONCAT(vz.objem,' '),''),
     IFNULL(CONCAT(vz.oznaceni,' '),'')
   ) AS oznaceni_vozidla,
-  de.typ, 
+  de.typ,
   vz.objem,
-  de.obrazek, 
+  de.obrazek,
   de.vektor,
-  de.konkurence_sbs, 
-  de.konkurence_ebc, 
+  de.konkurence_sbs,
+  de.konkurence_ebc,
   de.konkurence_ferodo,
-  de.konkurence_a2z, 
-  de.konkurence_rapco, 
+  de.konkurence_a2z,
+  de.konkurence_rapco,
   de.konkurence_grove,
-  de.konkurence_cleveland, 
+  de.konkurence_cleveland,
   de.konkurence_matco,
   de.material, de.oem_cisla,
   vz.oznaceni AS specialni_oznaceni,
@@ -165,7 +162,7 @@ JOIN c_kategorie ka       ON ka.kod = sk.kategorie
 ORDER BY cast(de.cislo_dilu as unsigned) ASC;
 
 -- Create view for vozidlo hadicky data
-CREATE OR REPLACE VIEW v_vozidlo_hadicka AS
+CREATE SQL SECURITY INVOKER VIEW v_vozidlo_hadicka AS
 WITH pozice AS (
   SELECT
     vb.hadicka,
@@ -196,7 +193,7 @@ SELECT
   ha.poznamka,
   vz.rok_od,
   vz.rok_do,
-  pz.pozice,    
+  pz.pozice,
   ha.publikovat
 FROM pozice pz
 JOIN v_hadicky_detail ha ON ha.kod = pz.hadicka
@@ -207,7 +204,7 @@ JOIN c_kategorie ka      ON ka.kod = sk.kategorie
 ORDER BY ha.cislo_dilu ASC;
 
 -- Create view for vozidlo kotouc data
-CREATE OR REPLACE VIEW v_vozidlo_kotouc AS
+CREATE SQL SECURITY INVOKER VIEW v_vozidlo_kotouc AS
 WITH pos AS (
   SELECT
     vk.kotouc,
@@ -252,7 +249,7 @@ JOIN c_kategorie ka     ON ka.kod = sk.kategorie
 ORDER BY ko.cislo_dilu ASC;
 
 -- Create view for vozidlo brzdic data
-CREATE OR REPLACE VIEW v_vozidlo_brzdic AS
+CREATE SQL SECURITY INVOKER VIEW v_vozidlo_brzdic AS
 WITH pos AS (
   SELECT
     vb.brzdic,
@@ -295,7 +292,7 @@ JOIN c_kategorie ka      ON ka.kod = sk.kategorie
 ORDER BY bo.cislo_dilu ASC;
 
 -- Create view for vozidlo pumpy data
-CREATE OR REPLACE VIEW v_vozidlo_pumpa AS
+CREATE SQL SECURITY INVOKER VIEW v_vozidlo_pumpa AS
 WITH pos AS (
   SELECT
     vp.pumpa,
@@ -339,7 +336,7 @@ JOIN c_kategorie ka     ON ka.kod = sk.kategorie
 ORDER BY vpd.cislo_dilu ASC;
 
 -- Create view for vozidlo prislusenstvi data
-CREATE OR REPLACE VIEW v_vozidlo_prislusenstvi AS
+CREATE SQL SECURITY INVOKER VIEW v_vozidlo_prislusenstvi AS
 WITH pos AS (
   SELECT
     vp.prislusenstvi,
@@ -381,7 +378,7 @@ JOIN c_kategorie ka             ON ka.kod = sk.kategorie
 ORDER BY vpd.cislo_dilu ASC;
 
 -- Create view for vozidlo data, for filtering based on kategorie
-CREATE OR REPLACE VIEW v_vozidla AS
+CREATE SQL SECURITY INVOKER VIEW v_vozidla AS
 SELECT data.vozidlo_kod, data.kategorie_kod, data.vyrobce_kod, data.vyrobce, data.objem, data.model, data.rok_vyroby, data.oznaceni
 FROM (
 	SELECT
@@ -415,7 +412,7 @@ FROM (
 WHERE data.publikovat = 1;
 
 -- Vozidlo detail view
-CREATE OR REPLACE VIEW v_vozidla_detail AS
+CREATE SQL SECURITY INVOKER VIEW v_vozidla_detail AS
 select
     data.kod AS kod,
     data.kategorie AS kategorie,
@@ -452,12 +449,12 @@ from
         dv.aktualizovano AS aktualizovano,
         dv.aktualizoval AS aktualizoval
     from
-        (((goldfren_data.d_vozidlo dv
-    left join goldfren_data.d_vyrobce dv2 on
+        (((d_vozidlo dv
+    left join d_vyrobce dv2 on
         ((dv2.kod = dv.vyrobce)))
-    left join goldfren_data.c_kategorie ck on
+    left join c_kategorie ck on
         ((ck.kod = dv2.kategorie)))
-    left join goldfren_data.c_subkategorie cs on
+    left join c_subkategorie cs on
         ((cs.kod = dv.subkategorie)))) data
 order by
     data.vyrobce,

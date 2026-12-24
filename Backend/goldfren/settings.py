@@ -6,7 +6,8 @@ import os
 from pathlib import Path
 from django.utils.translation import gettext_lazy as _
 import logging
-from logging.handlers import TimedRotatingFileHandler
+
+from .database import databases
 
 # Load environment variables
 load_dotenv()
@@ -15,10 +16,11 @@ load_dotenv()
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
+secret_key_file = os.getenv("DJANGO_SECRET_KEY_FILE")
+SECRET_KEY = Path(secret_key_file).read_text().rstrip("\r\n") if secret_key_file else os.getenv("DJANGO_SECRET_KEY")
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv("DEBUG", "False").lower() == "true"
+DEBUG = os.getenv("GOLDFREN_DEBUG", os.getenv("DEBUG", "False")).lower() == "true"
 
 # SECURITY WARNING: update this when you have the production host
 ALLOWED_HOSTS = [
@@ -44,8 +46,10 @@ INSTALLED_APPS = [
     'rest_framework',
     'rest_framework_simplejwt',
     'corsheaders',
-    'GoldFren',
+    'goldfren',
     'GoldFrenAPI',
+    'Accounts',
+    'Catalog',
 ]
 
 # Middleware configuration
@@ -62,7 +66,7 @@ MIDDLEWARE = [
 ]
 
 # URL configuration
-ROOT_URLCONF = 'GoldFren.urls'
+ROOT_URLCONF = 'goldfren.urls'
 
 # Template settings
 TEMPLATES = [
@@ -99,7 +103,7 @@ CACHES = {
 }
 
 # WSGI application
-WSGI_APPLICATION = 'GoldFren.wsgi.application'
+WSGI_APPLICATION = 'goldfren.wsgi.application'
 
 # Production-only Django security settings
 if not DEBUG:
@@ -139,10 +143,6 @@ CSRF_TRUSTED_ORIGINS = [
     "https://185.80.30.44",
 ]
 
-MIGRATION_MODULES = {
-    'GoldFrenAPI': None, 
-}
-
 # Django REST framework settings
 REST_FRAMEWORK = {
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.LimitOffsetPagination',
@@ -162,16 +162,8 @@ REST_FRAMEWORK = {
 }
 
 # Database
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.mysql',
-        'NAME': os.getenv("MYSQL_ROOT_NAME"),
-        'USER': os.getenv("MYSQL_ROOT_USER"),
-        'PASSWORD': os.getenv("MYSQL_ROOT_PASSWORD"),
-        'HOST': os.getenv("MYSQL_HOSTNAME"),
-        'PORT': os.getenv("MYSQL_PORT"),
-    }
-}
+DATABASES = databases(debug=DEBUG)
+DATABASE_ROUTERS = ["goldfren.database.DatabaseRouter"]
 
 # Password validation
 AUTH_PASSWORD_VALIDATORS = [
@@ -211,7 +203,7 @@ LANGUAGES = [
 
 # Where to look for translations
 LOCALE_PATHS = [
-    BASE_DIR / 'GoldFren' / 'localizations', 
+    BASE_DIR / 'goldfren' / 'localizations',
 ]
 
 # Static files (CSS, JavaScript, Images)

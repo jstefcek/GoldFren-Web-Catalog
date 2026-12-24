@@ -1,5 +1,7 @@
 # Upgrade MySQL 8.0.44 na 8.4.11
 
+Tento historický návod patří k původní revizi `05a9068` a jejím souborům Docker Compose. Pro aktuální čistou instalaci použijte [příručku V2.0](database-foundation.md).
+
 Tento návod používá čistou logickou migraci:
 
 1. export aplikačních databází z MySQL 8.0.44,

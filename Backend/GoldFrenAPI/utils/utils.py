@@ -1,8 +1,14 @@
 # Utils function used trhoughout the project
 
 # Imports
+import logging
 import os
-from Components.MySQL import connect
+
+from django.db import DatabaseError
+
+from Components.MySQL import catalog_cursor
+
+logger = logging.getLogger(__name__)
 
 PAGINATION_DEFAULT_LIMIT = os.getenv("PAGINATION_DEFAULT_PAGE_SIZE", 25)
 
@@ -29,8 +35,7 @@ def get_total_count(sql_table: str, states: bool) -> int:
     """
     try:
         # Execute SQL query to get the count
-        conn = connect()
-        with conn.cursor() as cursor:
+        with catalog_cursor() as cursor:
             # Prepare SQL query
             query = f"SELECT COUNT(*) as pocet FROM {sql_table}"
             query += " WHERE Publikovat in (0,1)" if states else " WHERE Publikovat = 1"
@@ -38,10 +43,10 @@ def get_total_count(sql_table: str, states: bool) -> int:
             # Execute query and fetch result
             cursor.execute(query)
             result = cursor.fetchone()
-            return result["pocet"] if result else 0
+            return result[0] if result else 0
     
-    except Exception as e:
-        print(f"Error getting total count from {sql_table}: {e}")
+    except DatabaseError:
+        logger.error("Catalog count query failed.")
         return 0
     
 def get_total_count_with_params(query: str, states: bool, filters: dict = None) -> int:
@@ -50,8 +55,7 @@ def get_total_count_with_params(query: str, states: bool, filters: dict = None) 
     """
     try:
         # Execute SQL query to get the count
-        conn = connect()
-        with conn.cursor() as cursor:
+        with catalog_cursor() as cursor:
             filter_condition = []
             parameters = []
 
@@ -69,10 +73,10 @@ def get_total_count_with_params(query: str, states: bool, filters: dict = None) 
             # Execute query with parameters if any
             cursor.execute(count_query, parameters)
             result = cursor.fetchone()
-            return result["pocet"] if result else 0
+            return result[0] if result else 0
     
-    except Exception as ex:
-        print(f"Error getting total count: {ex}")
+    except DatabaseError:
+        logger.error("Filtered catalog count query failed.")
         return 0
 
 def get_pagination_urls(request, limit: int, page: int, total_count: int):

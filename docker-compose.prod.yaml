@@ -1,92 +1,146 @@
+name: goldfren
+
+x-backend-image: &backend-image
+  image: goldfren-backend:prod
+  build:
+    context: .
+    dockerfile: Docker/backend/DockerFile.prod
+
+x-backend-environment: &backend-environment
+  EXTERNAL_TOKEN_LIFETIME: ${EXTERNAL_TOKEN_LIFETIME:-1800}
+  INTERNAL_TOKEN_LIFETIME: ${INTERNAL_TOKEN_LIFETIME:-10800}
+  DJANGO_CACHE_LOCATION: ${DJANGO_CACHE_LOCATION:-/tmp/django_cache}
+  DJANGO_CACHE_ENTRIES: ${DJANGO_CACHE_ENTRIES:-100000}
+  DJANGO_CACHE_TIMEOUT: ${DJANGO_CACHE_TIMEOUT:-86400}
+  PAGINATION_DEFAULT_PAGE_SIZE: ${PAGINATION_DEFAULT_PAGE_SIZE:-25}
+  GA4_PROPERTY_ID: ${GA4_PROPERTY_ID:-}
+  GA4_JSON_KEY_FILE_PATH: ${GA4_JSON_KEY_FILE_PATH:-}
+  GA4_TIMEZONE: ${GA4_TIMEZONE:-Europe/Prague}
+  GA4_CACHE_TIMEOUT: ${GA4_CACHE_TIMEOUT:-3600}
+  GA4_CACHE_TIMEOUT_METRICS: ${GA4_CACHE_TIMEOUT_METRICS:-3600}
+  DJANGO_SECRET_KEY_FILE: /run/secrets/django_key
+
 services:
-  # Backend service (Django)
-  # This service is used to run the Django backend application
-  backend:
+  # MySQL service
+  # The database is reachable on the private network.
+  goldfren_mysql:
+    image: goldfren-mysql:9.7.4.1
     build:
       context: .
-      dockerfile: Docker/backend/DockerFile.prod
-    container_name: goldfren_backend
-    restart: always
-    env_file:
-      - .env.prod
+      dockerfile: Docker/mysql/Dockerfile
+    restart: unless-stopped
     environment:
-      PYTHONUNBUFFERED: 1
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root
+      MYSQL_ROOT_HOST: localhost
+      TZ: UTC
+    secrets:
+      - mysql_root
+      - mysql_migration
+      - mysql_data
     volumes:
-      - ./Backend:/goldfren
-      - goldfren_media:/goldfren/GoldFren_Media  
+      - mysql_v2_data:/var/lib/mysql
+    networks:
+      database:
+        aliases: [mysql-primary]
+
+  # MySQL and media backup service
+  goldfren_backup:
+    profiles: [backup]
+    image: mysql:9.7.4.1@sha256:5f4a2cb7e07ec00c119d129fea05b4f6013017ff1967eec9754c33dbb076be96
+    entrypoint: ["/bin/bash", "/usr/local/bin/goldfren-backup"]
+    secrets:
+      - mysql_data
+    volumes:
+      - ./Docker/mysql/backup.sh:/usr/local/bin/goldfren-backup:ro
+      - goldfren_media:/media:ro
+    networks:
+      - database
+    depends_on:
+      goldfren_mysql:
+        condition: service_healthy
+
+  # Optional MySQL Router service
+  goldfren_router:
+    profiles: [router]
+    image: container-registry.oracle.com/mysql/community-router:9.7@sha256:3e1943ec3815eef1145efc5a89cb422e57c58f76d3127d54ffeb2ec97c5df5fe
+    platform: linux/amd64
+    entrypoint: ["mysqlrouter", "-c", "/etc/mysqlrouter/goldfren.conf"]
+    restart: unless-stopped
+    secrets:
+      - router_cert
+      - router_key
+    volumes:
+      - ./Docker/router/mysqlrouter.conf:/etc/mysqlrouter/goldfren.conf:ro
+    networks:
+      database:
+        aliases: [mysql-router]
+    depends_on:
+      goldfren_mysql:
+        condition: service_healthy
+
+  goldfren_migration:
+    <<: *backend-image
+    environment:
+      <<: *backend-environment
+      GOLDFREN_MIGRATION: "1"
+    command: ["python", "manage.py", "migrate_databases"]
+    secrets:
+      - django_key
+      - mysql_migration
+    networks:
+      - database
+    depends_on:
+      goldfren_mysql:
+        condition: service_healthy
+
+  backend:
+    <<: *backend-image
+    restart: unless-stopped
+    environment:
+      <<: *backend-environment
+      GOLDFREN_MIGRATION: "0"
+      GOLDFREN_DEBUG: "False"
+      GOLDFREN_DB_CONN_MAX_AGE: "${GOLDFREN_DB_CONN_MAX_AGE:-60}"
+      GOLDFREN_DB_ROUTE_HOST: "${GOLDFREN_DB_ROUTE_HOST:-goldfren_mysql}"
+      GOLDFREN_DB_ROUTE_PORT: "${GOLDFREN_DB_ROUTE_PORT:-3306}"
+      GOLDFREN_DB_SSL_CA: ${GOLDFREN_DB_SSL_CA:-}
+      PYTHONUNBUFFERED: "1"
+    command: ["sh", "-ec", "python manage.py database_ready --wait 60 --installed && exec gunicorn --config gunicorn.conf.py goldfren.wsgi:application"]
+    secrets:
+      - django_key
+      - mysql_data
+    volumes:
+      - goldfren_media:/goldfren/GoldFren_Media
       - static_volume:/goldfren/static
-      - ./djangocache:/tmp/django_cache
+      - ./Backend/Keys:/goldfren/Keys:ro
+      - django_cache:/tmp/django_cache
       - ./logs:/goldfren/logs
     depends_on:
       goldfren_mysql:
         condition: service_healthy
+      goldfren_migration:
+        condition: service_completed_successfully
     networks:
+      - database
       - mynetwork
     healthcheck:
-      test: ["CMD-SHELL", "python manage.py check || exit 1"]
+      test:
+        - CMD-SHELL
+        - >-
+          python manage.py database_ready --installed &&
+          python -c 'import socket; socket.create_connection(("127.0.0.1", 8000), timeout=3).close()'
       interval: 30s
       timeout: 10s
-      retries: 10 
-      start_period: 60s
+      retries: 5
 
-  # Frontend service (React)
-  # This service is used to run the React frontend application
-  frontend:
+  nginx:
     build:
       context: .
       dockerfile: Docker/frontend/DockerFile.prod
       args:
-        VITE_API_URL: ${VITE_API_URL}
-        VITE_APP_VERSION: ${VITE_APP_VERSION}
-        VITE_GA_ID: ${VITE_GA_ID}
-    container_name: goldfren_frontend
-    restart: no
-    env_file:
-      - .env.prod
-    environment:
-      NODE_ENV: production
-    volumes:
-      - ./Frontend:/goldfren_frontend
-      - frontend_node_modules:/goldfren_frontend/node_modules
-      - ./Frontend/public:/shared/public
-      - frontend_build:/goldfren_frontend/dist
-    depends_on:
-      - backend
-    networks:
-      - mynetwork
-
-  # MySQL service
-  # This service is used to run the MySQL database
-  goldfren_mysql:
-    image: mysql:8.4.13
-    container_name: goldfren_mysql
-    restart: always
-    hostname: ${MYSQL_HOSTNAME}
-    environment:
-      MYSQL_DATABASE: ${MYSQL_CORE_DATABASE}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
-      MYSQL_USER: ${MYSQL_USER}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
-      LANG: C.UTF-8
-      LC_ALL: C.UTF-8
-      TZ: Europe/Prague
-    volumes:
-      - mysql_data:/var/lib/mysql
-      - ./SQL:/docker-entrypoint-initdb.d:ro
-    networks:
-      - mynetwork
-    healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u${MYSQL_ROOT_USER} -p${MYSQL_ROOT_PASSWORD} || exit 1"]
-      interval: 30s
-      timeout: 10s
-      retries: 10
-      start_period: 60s
-
-  # Nginx service
-  # This service is used to serve static files and proxy requests to the backend
-  nginx:
-    image: nginx:1.31.8-alpine
-    container_name: goldfren_nginx
+        VITE_API_URL: ${VITE_API_URL:-}
+        VITE_APP_VERSION: ${VITE_APP_VERSION:-}
+        VITE_GA_ID: ${VITE_GA_ID:-}
     restart: always
     ports:
       - "80:80"
@@ -96,17 +150,15 @@ services:
       - ./nginx/ssl-params.conf:/etc/nginx/snippets/ssl-params.conf:ro
       - ./nginx/certbot/conf:/etc/letsencrypt
       - ./nginx/certbot/www:/var/www/certbot
-      - goldfren_media:/GoldFren_Media
-      - static_volume:/usr/share/nginx/html/static
-      - ./Frontend/public:/shared/public
-      - frontend_build:/usr/share/nginx/html
+      - goldfren_media:/GoldFren_Media:ro
+      - static_volume:/usr/share/nginx/html/static:ro
     depends_on:
-      - backend
-      - frontend
+      backend:
+        condition: service_healthy
     networks:
       - mynetwork
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1 || exit 1"]
+      test: ["CMD-SHELL", "wget --no-check-certificate -q --spider https://127.0.0.1/ || exit 1"]
       interval: 30s
       timeout: 30s
       retries: 5
@@ -116,7 +168,6 @@ services:
   # Auto certtificate renew
   certbot:
     image: certbot/certbot:v5.10.0
-    container_name: goldfren_certbot
     restart: on-failure:3
     volumes:
       - ./nginx/certbot/conf:/etc/letsencrypt
@@ -126,41 +177,28 @@ services:
     networks:
       - mynetwork
 
-  # MySQL backup service
-  # This service is used to back up the MySQL database periodically
-  #mysql_backup:
-  #  image: databack/mysql-backup:latest
-  #  container_name: goldfren_mysql_backup
-  #  restart: always
-  #  environment:
-  #    DB_SERVER: ${MYSQL_HOSTNAME}
-  #    DB_PORT: ${MYSQL_PORT}
-  #    DB_USER: ${MYSQL_ROOT_USER}
-  #    DB_PASS: ${MYSQL_ROOT_PASSWORD}
-  #    DB_DUMP_TARGET: ${DB_DUMP_TARGET}
-  #    DB_DUMP_FREQUENCY: ${DB_DUMP_FREQUENCY}
-  #    DB_DUMP_BEGIN: ${DB_DUMP_BEGIN}
-  #    DB_DUMP_RETENTION: ${DB_DUMP_RETENTION}
-  #  depends_on:
-  #    goldfren_mysql:
-  #      condition: service_healthy
-  #  volumes:
-  #    - /home/backup/mysql:/backup/mysql
-  #  networks:
-  #    - mynetwork
-
-# Networks definition
-# This section defines the custom network used by the services
 networks:
+  database:
+    internal: true
   mynetwork:
     driver: bridge
-    name: goldfren_network
 
-# Volumes definition
-# This section defines the named volumes used by the services
 volumes:
-  mysql_data:
+  mysql_v2_data:
   goldfren_media:
+  django_cache:
   static_volume:
-  frontend_node_modules:
-  frontend_build:
+
+secrets:
+  mysql_root:
+    environment: GOLDFREN_MYSQL_ROOT_PASSWORD
+  mysql_migration:
+    environment: GOLDFREN_MYSQL_MIGRATION_PASSWORD
+  mysql_data:
+    environment: GOLDFREN_MYSQL_DATA_PASSWORD
+  django_key:
+    environment: GOLDFREN_DJANGO_SECRET_KEY
+  router_cert:
+    file: ${GOLDFREN_ROUTER_TLS_DIR:-.secrets/prod}/router-cert.pem
+  router_key:
+    file: ${GOLDFREN_ROUTER_TLS_DIR:-.secrets/prod}/router-key.pem

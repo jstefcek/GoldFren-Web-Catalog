@@ -2,6 +2,10 @@
 
 # Imports
 from datetime import datetime
+
+from django.db import transaction
+
+from goldfren.database import CATALOG_DB
 from GoldFrenAPI.Models.Adaptery import Adapter, VozidloAdapter
 from GoldFrenAPI.Services.Service_utils import (
     set_publication_state, 
@@ -110,25 +114,30 @@ def update_adapter(adapter_id, data):
 def create_adapter(data):
     # Prepare SQL query for adapter
     query = """
-        INSERT INTO d_adapter (sortiment, kategorie, obrazek, vektor, 
-            cislo_dilu, typ, prumer, popis, poznamka, publikovat, aktualizovano, aktualizoval) 
+        INSERT INTO d_adapter (sortiment, kategorie, obrazek, vektor,
+            cislo_dilu, typ, prumer, popis, poznamka, publikovat, aktualizovano, aktualizoval)
         VALUES (6, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s)
     """
-    new_id = insert_record(sql_query=query, 
-        params=(data["kategorie"], data["obrazek"], data["vektor"],
-        data["cislo_dilu"], data["typ"], data.get("prumer"), data["popis"],
-        data["poznamka"], data["publikovat"], data["aktualizoval"]
-    ), 
-    return_id=True)
-        
-    # Insert info about adapter attachment to database
+    # Insert info about adapter attachment using the adapter's primary key
     query_attachment = """
-        INSERT INTO d_adapter_attachment (typ_uchyceni, roztec_brzdic) 
-        VALUES (%s, %s)
+        INSERT INTO d_adapter_attachment (adapter_kod, typ_uchyceni, roztec_brzdic)
+        VALUES (%s, %s, %s)
     """
-    insert_record(sql_query=query_attachment, 
-        params=(data["typ_uchyceni"], data["roztec_brzdic"]
-    ))
+    with transaction.atomic(using=CATALOG_DB):
+        new_id = insert_record(
+            query,
+            (
+                data["kategorie"], data["obrazek"], data["vektor"], data["cislo_dilu"],
+                data["typ"], data.get("prumer"), data["popis"], data["poznamka"],
+                data["publikovat"], data["aktualizoval"],
+            ),
+            return_id=True,
+        )
+        if new_id is None:
+            return None
+        if not execute_update(query_attachment, (new_id, data["typ_uchyceni"], data["roztec_brzdic"])):
+            transaction.set_rollback(True, using=CATALOG_DB)
+            return None
     return new_id
 
 # Change state of publikovat

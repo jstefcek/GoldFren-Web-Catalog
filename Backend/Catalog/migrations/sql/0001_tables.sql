@@ -1,8 +1,5 @@
--- Switch to the database
-USE goldfren_data;
-
 -- Table structure for table 'c_sortiment'
-CREATE TABLE IF NOT EXISTS `c_sortiment` (
+CREATE TABLE `c_sortiment` (
   `kod` int NOT NULL AUTO_INCREMENT COMMENT 'Kod sortimentu',
   `nazev` varchar(255) NOT NULL COMMENT 'Nazev sortimentu',
   `image_categories` varchar(255) NOT NULL COMMENT 'Kategorie obrazku',
@@ -11,7 +8,7 @@ CREATE TABLE IF NOT EXISTS `c_sortiment` (
 ) COMMENT='Ciselnik nazvu sortimentu';
 
 -- Table structure for table 'c_kategorie'
-CREATE TABLE IF NOT EXISTS `c_kategorie` (
+CREATE TABLE `c_kategorie` (
   `kod` int NOT NULL AUTO_INCREMENT COMMENT 'Kod kategorie',
   `ikona` varchar(255) DEFAULT NULL COMMENT 'Ikona kategorie zobrazovana na webu',
   `nazev` varchar(255) DEFAULT NULL COMMENT 'Nazev kategorie',
@@ -20,7 +17,7 @@ CREATE TABLE IF NOT EXISTS `c_kategorie` (
 ) COMMENT='Ciselnik nazvu kategorii';
 
 -- Table structure for table 'd_adapter'
-CREATE TABLE IF NOT EXISTS `d_adapter` (
+CREATE TABLE `d_adapter` (
   `kod` int NOT NULL AUTO_INCREMENT COMMENT 'Kod adapteru',
   `sortiment` int DEFAULT NULL COMMENT 'Kod sortimentu',
   `kategorie` int DEFAULT NULL COMMENT 'Kod kategorie',
@@ -40,7 +37,7 @@ CREATE TABLE IF NOT EXISTS `d_adapter` (
 ) COMMENT='Tabulka adapteru';
 
 -- Table structure for table 'd_brzdice'
-CREATE TABLE IF NOT EXISTS `d_brzdice` (
+CREATE TABLE `d_brzdice` (
   `kod` int NOT NULL AUTO_INCREMENT COMMENT 'Kod brzdice',
   `sortiment` int DEFAULT NULL COMMENT 'Kod sortimentu',
   `kategorie` int DEFAULT NULL COMMENT 'Kod kategorie',
@@ -60,21 +57,21 @@ CREATE TABLE IF NOT EXISTS `d_brzdice` (
 ) COMMENT='Tabulka brzdicu';
 
 -- Table structure for table 'c_desticka_cast'
-CREATE TABLE IF NOT EXISTS `c_desticka_cast` (
+CREATE TABLE `c_desticka_cast` (
   `kod` int NOT NULL AUTO_INCREMENT COMMENT 'Kod casti desticky',
   `nazev` varchar(255) DEFAULT NULL COMMENT 'Nazev casti desticky',
   PRIMARY KEY (`kod`)
 ) COMMENT='Tabulka casti desticek';
 
 -- Table structure for table 'c_desticka_typ'
-CREATE TABLE IF NOT EXISTS `c_desticka_typ` (
+CREATE TABLE `c_desticka_typ` (
   `kod` int NOT NULL AUTO_INCREMENT COMMENT 'Kod typu desticky',
   `nazev` varchar(255) NOT NULL COMMENT 'Nazev typu desticky',
   PRIMARY KEY (`kod`)
 ) COMMENT='Tabulka typu desticek';
 
 -- Tabel structure for table 'd_desticka'
-CREATE TABLE IF NOT EXISTS `d_desticka` (
+CREATE TABLE `d_desticka` (
   `kod` int NOT NULL AUTO_INCREMENT COMMENT 'Kod desticky',
   `sortiment` int DEFAULT NULL COMMENT 'Kod sortimentu',
   `kategorie` int DEFAULT NULL COMMENT 'Kod kategorie',
@@ -125,14 +122,14 @@ CREATE TABLE IF NOT EXISTS `d_desticka` (
 ) COMMENT='Tabulka desticek';
 
 -- Table structure for table 'c_kotouc_typ'
-CREATE TABLE IF NOT EXISTS `c_kotouc_typ` (
+CREATE TABLE `c_kotouc_typ` (
   `kod` int NOT NULL AUTO_INCREMENT COMMENT 'Kod typu kotouce',
   `nazev` varchar(255) NOT NULL COMMENT 'Nazev typu kotouce',
   PRIMARY KEY (`kod`)
 ) COMMENT='Tabulka typu kotoucu';
 
 -- Table structure for table 'd_kotouce'
-CREATE TABLE IF NOT EXISTS `d_kotouce` (
+CREATE TABLE `d_kotouce` (
   `kod` int NOT NULL AUTO_INCREMENT COMMENT 'Kod kotouce',
   `sortiment` int DEFAULT NULL COMMENT 'Kod sortimentu',
   `kategorie` int DEFAULT NULL COMMENT 'Kod kategorie',
@@ -159,7 +156,7 @@ CREATE TABLE IF NOT EXISTS `d_kotouce` (
 ) COMMENT='Tabulka kotoucu';
 
 -- Creates a config table that will track which columns should be visiabled for specific sortiment
-CREATE TABLE IF NOT EXISTS `c_view_config` (
+CREATE TABLE `c_view_config` (
   `kod` int NOT NULL AUTO_INCREMENT COMMENT 'Kod zaznamu',
   `sortiment` int DEFAULT NULL COMMENT 'Kod sortimentu',
   `attribut` varchar(255) NOT NULL COMMENT 'Nazev atributu',
@@ -173,7 +170,7 @@ CREATE TABLE IF NOT EXISTS `c_view_config` (
 ) COMMENT='Tabulka nastaveni zobrazeni attributu na webu a API pro jednotlivy sortiment';
 
 -- Creates table for attachment info about adapters
-CREATE TABLE IF NOT EXISTS `d_adapter_attachment` (
+CREATE TABLE `d_adapter_attachment` (
   `adapter_kod` int NOT NULL AUTO_INCREMENT COMMENT 'Kod zaznamu',
   `typ_uchyceni` VARCHAR(10) NOT NULL COMMENT 'Typ uchyceni adapteru',
   `roztec_brzdic` decimal(5,2) DEFAULT NULL COMMENT 'Roztec pro brzdic',

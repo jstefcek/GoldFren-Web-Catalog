@@ -1,4 +1,4 @@
-INSERT INTO c_subkategorie (kod,kategorie,nazev,nazev_eng) VALUES
+INSERT INTO goldfren_data.c_subkategorie (kod,kategorie,nazev,nazev_eng) VALUES
 	 (1,1,'Motocross','Dirt'),
 	 (2,1,'Silniční','Street'),
 	 (3,1,'ATV','ATV'),
@@ -9,7 +9,7 @@ INSERT INTO c_subkategorie (kod,kategorie,nazev,nazev_eng) VALUES
 	 (8,2,'Nezařazeno','Unclassified'),
 	 (9,2,'Osobní','Passenger'),
 	 (10,2,'Závodní','Racing');
-INSERT INTO c_subkategorie (kod,kategorie,nazev,nazev_eng) VALUES
+INSERT INTO goldfren_data.c_subkategorie (kod,kategorie,nazev,nazev_eng) VALUES
 	 (11,2,'Kamión','Truck'),
 	 (12,3,'Nezařazeno','Unclassified'),
 	 (13,3,'Horské kolo','Mountain'),
@@ -20,5 +20,5 @@ INSERT INTO c_subkategorie (kod,kategorie,nazev,nazev_eng) VALUES
 	 (18,5,'-','-'),
 	 (19,6,'Nezařazeno','Unclassified'),
 	 (20,6,'Závodní','Racing');
-INSERT INTO c_subkategorie (kod,kategorie,nazev,nazev_eng) VALUES
+INSERT INTO goldfren_data.c_subkategorie (kod,kategorie,nazev,nazev_eng) VALUES
 	 (21,1,'Sněžný skůtr','Snow mobile');

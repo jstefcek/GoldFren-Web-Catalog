@@ -2,3 +2,14 @@
 **/node_modules
 **/dist
 **/__pycache__
+.env*
+.secrets
+backups
+logs
+djangocache
+Backend/Keys
+Backend/GoldFren_Media
+Backend/goldfren-env
+Backend/logs
+**/.DS_Store
+/backup/

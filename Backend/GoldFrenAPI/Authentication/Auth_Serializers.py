@@ -1,5 +1,6 @@
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.contrib.auth.models import User, Group
@@ -57,7 +58,7 @@ class GroupBasedTokenObtainPairSerializer(TokenObtainPairSerializer):
             lifetime_seconds = int(os.getenv("INTERNAL_TOKEN_LIFETIME", "10800"))
             group = "Internal"
         else:
-            raise ValueError("User is not in a valid group")
+            raise AuthenticationFailed("User is not in a valid group")
         token.set_exp(from_time=timezone.now(), lifetime=timedelta(seconds=lifetime_seconds))
         
         # Add token lifetime and group to token

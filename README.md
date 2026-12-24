@@ -10,7 +10,7 @@ This project involves both frontend and backend development, and is built using 
 
 - **Backend:** Django (Python 3.15.2)
 - **Frontend:** React.js (JavaScript + Node 26.13.1)
-- **Database:** MySQL (8.4.13 LTS)
+- **Database:** MySQL (9.7.4.1 LTS)
 - **Server:** Nginx (1.31.8)
 - **Containerization:** Docker
 - **Hosting:** VPS with Ubuntu (Private hosting)
@@ -28,6 +28,10 @@ This project involves both frontend and backend development, and is built using 
 - Provide public and private APIs for use beyond the main website
 
 ---
+
+## Database setup
+
+Run `docker compose -f docker-compose.dev.yaml up` for local development. Use the [V2.0 database runbook](docs/database-foundation.md) for production setup and cutover.
 
 ## 🚧 Work in Progress
 
