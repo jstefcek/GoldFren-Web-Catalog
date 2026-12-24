@@ -7,7 +7,7 @@ export const filterConfigs = {
       placeholder: "search.manufacturer_motorbike_placeholder",
       type: "select",
       options: [],
-      getDataAPI: "/api/goldfren/internal/vozidla/vyrobce",
+      getDataAPI: "/api/goldfren/v2/vozidla/vyrobce/",
       getDataAPI_params: ["kategorie_kod"]
     },
     {
@@ -18,7 +18,7 @@ export const filterConfigs = {
       options: [],
       dependsOn: "vyrobce",
       dependsOnShow: true,
-      getDataAPI: "/api/goldfren/internal/vozidla/filter",
+      getDataAPI: "/api/goldfren/v2/vozidla/options/",
       getDataAPI_params: ["kategorie_kod", "vyrobce" ]
     },
     {
@@ -29,7 +29,7 @@ export const filterConfigs = {
       options: [],
       dependsOn: "objem",
       dependsOnShow: true,
-      getDataAPI: "/api/goldfren/internal/vozidla/filter",
+      getDataAPI: "/api/goldfren/v2/vozidla/options/",
       getDataAPI_params: ["kategorie_kod", "vyrobce", "objem" ]
     },
     {
@@ -39,7 +39,7 @@ export const filterConfigs = {
       type: "select",
       dependsOn: "model",
       dependsOnShow: true,
-      getDataAPI: "/api/goldfren/internal/vozidla/filter",
+      getDataAPI: "/api/goldfren/v2/vozidla/options/",
       getDataAPI_params: ["kategorie_kod", "vyrobce", "objem", "model" ]
     },
   ],
@@ -51,7 +51,7 @@ export const filterConfigs = {
       type: "select",
       options: [],
       dependsOnShow: true,
-      getDataAPI: "/api/goldfren/internal/vozidla/vyrobce",
+      getDataAPI: "/api/goldfren/v2/vozidla/vyrobce/",
       getDataAPI_params: ["kategorie_kod"]
     },
     {
@@ -62,7 +62,7 @@ export const filterConfigs = {
       options: [],
       dependsOn: "vyrobce",
       dependsOnShow: true,
-      getDataAPI: "/api/goldfren/internal/vozidla/filter",
+      getDataAPI: "/api/goldfren/v2/vozidla/options/",
       getDataAPI_params: ["kategorie_kod", "vyrobce" ]
     },
     {
@@ -73,7 +73,7 @@ export const filterConfigs = {
       options: [],
       dependsOn: "objem",
       dependsOnShow: true,
-      getDataAPI: "/api/goldfren/internal/vozidla/filter",
+      getDataAPI: "/api/goldfren/v2/vozidla/options/",
       getDataAPI_params: ["kategorie_kod", "vyrobce", "objem" ]
     },
     {
@@ -84,7 +84,7 @@ export const filterConfigs = {
       optional: true,
       dependsOn: "model",
       dependsOnShow: true,
-      getDataAPI: "/api/goldfren/internal/vozidla/filter",
+      getDataAPI: "/api/goldfren/v2/vozidla/options/",
       getDataAPI_params: ["kategorie_kod", "vyrobce", "objem", "model" ]
     },
   ],
@@ -96,7 +96,7 @@ export const filterConfigs = {
       type: "select",
       options: [],
       dependsOnShow: true,
-      getDataAPI: "/api/goldfren/internal/vozidla/vyrobce",
+      getDataAPI: "/api/goldfren/v2/vozidla/vyrobce/",
       getDataAPI_params: ["kategorie_kod"]
     },
     {
@@ -107,7 +107,7 @@ export const filterConfigs = {
       options: [],
       dependsOn: "vyrobce",
       dependsOnShow: true,
-      getDataAPI: "/api/goldfren/internal/vozidla/filter",
+      getDataAPI: "/api/goldfren/v2/vozidla/options/",
       getDataAPI_params: ["kategorie_kod", "vyrobce" ]
     },
     {
@@ -118,7 +118,7 @@ export const filterConfigs = {
       options: [],
       dependsOn: "objem",
       dependsOnShow: true,
-      getDataAPI: "/api/goldfren/internal/vozidla/filter",
+      getDataAPI: "/api/goldfren/v2/vozidla/options/",
       getDataAPI_params: ["kategorie_kod", "vyrobce", "objem" ]
     },
     {
@@ -129,7 +129,7 @@ export const filterConfigs = {
       optional: true,
       dependsOn: "model",
       dependsOnShow: true,
-      getDataAPI: "/api/goldfren/internal/vozidla/filter",
+      getDataAPI: "/api/goldfren/v2/vozidla/options/",
       getDataAPI_params: ["kategorie_kod", "vyrobce", "objem", "model" ]
     },
   ],
@@ -141,7 +141,7 @@ export const filterConfigs = {
       type: "select",
       options: [],
       dependsOnShow: true,
-      getDataAPI: "/api/goldfren/internal/vozidla/vyrobce",
+      getDataAPI: "/api/goldfren/v2/vozidla/vyrobce/",
       getDataAPI_params: ["kategorie_kod"]
     },
     {
@@ -152,7 +152,7 @@ export const filterConfigs = {
       options: [],
       dependsOn: "vyrobce",
       dependsOnShow: true,
-      getDataAPI: "/api/goldfren/internal/vozidla/filter",
+      getDataAPI: "/api/goldfren/v2/vozidla/options/",
       getDataAPI_params: ["kategorie_kod", "vyrobce" ]
     },
     /*
@@ -164,7 +164,7 @@ export const filterConfigs = {
       optional: true,
       dependsOn: "model",
       dependsOnShow: true,
-      getDataAPI: "/api/goldfren/internal/vozidla/filter",
+      getDataAPI: "/api/goldfren/v2/vozidla/options/",
       getDataAPI_params: ["kategorie_kod", "vyrobce", "model" ]
     }, */
   ],
@@ -176,7 +176,7 @@ export const filterConfigs = {
       type: "select",
       options: [],
       dependsOnShow: true,
-      getDataAPI: "/api/goldfren/internal/vozidla/vyrobce",
+      getDataAPI: "/api/goldfren/v2/vozidla/vyrobce/",
       getDataAPI_params: ["kategorie_kod"]
     },
     {
@@ -187,7 +187,7 @@ export const filterConfigs = {
       options: [],
       dependsOnShow: true,
       dependsOn: "vyrobce",
-      getDataAPI: "/api/goldfren/internal/vozidla/filter",
+      getDataAPI: "/api/goldfren/v2/vozidla/options/",
       getDataAPI_params: ["kategorie_kod", "vyrobce" ]
     },
     {
@@ -198,7 +198,7 @@ export const filterConfigs = {
       options: [],
       dependsOnShow: true,
       dependsOn: "objem",
-      getDataAPI: "/api/goldfren/internal/vozidla/filter",
+      getDataAPI: "/api/goldfren/v2/vozidla/options/",
       getDataAPI_params: ["kategorie_kod", "vyrobce", "objem" ]
     },
     {
@@ -209,7 +209,7 @@ export const filterConfigs = {
       optional: true,
       dependsOnShow: true,
       dependsOn: "model",
-      getDataAPI: "/api/goldfren/internal/vozidla/filter",
+      getDataAPI: "/api/goldfren/v2/vozidla/options/",
       getDataAPI_params: ["kategorie_kod", "vyrobce", "objem", "model" ]
     },
   ],
@@ -221,7 +221,7 @@ export const filterConfigs = {
       type: "select",
       options: [],
       dependsOnShow: true,
-      getDataAPI: "/api/goldfren/internal/vozidla/vyrobce",
+      getDataAPI: "/api/goldfren/v2/vozidla/vyrobce/",
       getDataAPI_params: ["kategorie_kod"]
     },
     {
@@ -232,7 +232,7 @@ export const filterConfigs = {
       options: [],
       dependsOnShow: true,
       dependsOn: "vyrobce",
-      getDataAPI: "/api/goldfren/internal/vozidla/filter",
+      getDataAPI: "/api/goldfren/v2/vozidla/options/",
       getDataAPI_params: ["kategorie_kod", "vyrobce" ]
     },
   ],
@@ -305,7 +305,7 @@ export const filterConfigs = {
       optional: true,
     },
     {
-      name: "uchyceni",
+      name: "typ_uchyceni",
       label: "search.adapter.attachment",
       placeholder: "Please select brake adapter attachment",
       type: "select",
@@ -319,7 +319,7 @@ export const filterConfigs = {
       minValue: 0,
       maxValue: 200,
       step: 1,
-      dependsOn: "uchyceni",
+      dependsOn: "typ_uchyceni",
       dependsOnValue: "Radial",
     },
   ],

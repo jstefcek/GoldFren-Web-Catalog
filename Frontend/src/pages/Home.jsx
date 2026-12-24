@@ -1,239 +1,180 @@
-import { useState, useMemo, useRef, useEffect } from 'react';
-import SearchForm from '../components/SearchForm/SearchForm';
-import { useTranslation } from 'react-i18next';
-import DataGrid from '../components/DataGrid/DataGrid';
-import { useCategoryResults } from "../hooks/Categories_APIHook";
-import { trackVehicleSearch, trackSortimentSearch } from '../utils/GoogleAnalytics';
-import { SearchX } from 'lucide-react';
+import { useEffect, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { SearchX } from "lucide-react";
+import SearchForm from "../components/SearchForm/SearchForm";
+import { categories } from "../components/SearchForm/Categories";
+import { filterConfigs } from "../components/SearchForm/CategoriesFilters";
+import PublicDataGrid from "../components/DataGrid/public/PublicDataGrid";
+import { addMediaUrls, useCatalogRead } from "../hooks/UseCatalogQuery";
+import { catalogApi } from "../services/apiClient";
+import { trackVehicleSearch, trackSortimentSearch } from "../utils/GoogleAnalytics";
+import { RequestError, RouteLoading } from "../utils/RouteState";
+import { Card } from "../components/ui/shadcn/card";
 
-const serverUrl = import.meta.env.VITE_API_URL;
+const discTypes = { OEM: 1, Oversize: 2 };
+
+// Restore the submitted search and allow only fields from its category.
+function parseSearch(encoded) {
+  try {
+    const search = JSON.parse(encoded);
+    const category = categories.find(({ key }) => key === search?.category);
+    if (!category || !search.filters || typeof search.filters !== "object") return null;
+    const filters = {};
+    for (const { name, type } of filterConfigs[category.key]) {
+      const keys = type === "range-slider" ? [`${name}_min`, `${name}_max`] : [name];
+      for (const key of keys) {
+        const input = search.filters[key];
+        if (typeof input === "number" || typeof input === "string") filters[key] = input;
+        if (typeof input?.label === "string" && ["string", "number"].includes(typeof input.value)) {
+          filters[key] = { label: input.label, value: input.value, vozidlo_kod: input.vozidlo_kod };
+        }
+      }
+    }
+    const vehicleId = Number(search.vozidlo_kod);
+    if (category.type === "vehicle" && (!Number.isInteger(vehicleId) || vehicleId < 1 || vehicleId > 2 ** 31 - 1)) return null;
+    return { category: category.key, type: category.type, product: category.page_category, filters, vehicleId };
+  } catch {
+    return null;
+  }
+}
+
+function NoDataFound({ type }) {
+  const { t } = useTranslation();
+  return (
+    <Card className="mx-4 my-5 flex flex-col items-center gap-2 p-6 text-center">
+      <SearchX aria-hidden="true" className="mb-1 size-9 text-red-700" />
+      <h3 className="font-semibold text-gray-950">{t(type === "vehicle" ? "noVehicleResults" : "noSortimentResults")}</h3>
+      <p className="text-sm text-gray-600">{t(type === "vehicle" ? "noVehicleResultsDescription" : "noSortimentResultsDescription")}</p>
+    </Card>
+  );
+}
 
 function Home() {
   const { t } = useTranslation();
-  const [searchData, setSearchData] = useState(null);
-  const [isDataReady, setIsDataReady] = useState(false);
-  const vehicleTitleRef = useRef(null);
-  const sortimentTitleRef = useRef(null);
+  const [params, setParams] = useSearchParams();
+  const encoded = params.get("catalog");
+  const search = parseSearch(encoded);
+  const draftCategory = categories.find(({ key }) => key === params.get("category"))?.key;
+  const titleRef = useRef(null);
+  const vehicleSearch = search?.type === "vehicle";
 
-  // API URL for vehicle search data
-  const searchDataAPI = (searchData?.type === "vehicle" && searchData?.vozidlo_kod && searchData?.api)
-    ? `${serverUrl}${searchData.api}${searchData.vozidlo_kod}`
-    : null;
+  const summary = useCatalogRead(vehicleSearch ? catalogApi("vozidla/sortiment/summary/") : null, {
+    params: { vozidlo_kod: search?.vehicleId },
+    allowEmpty: {},
+  });
+  const fitments = Object.entries(summary.data ?? {}).filter(([, group]) => group.items?.length > 0);
 
-  const { data: sortimentData } = useCategoryResults(searchDataAPI);
-
-  // Check if search is complete
-  const isSearchComplete = (data) => {
-    setSearchData(data);
-    setIsDataReady(false);
-
-    // If no data is provided, return early
-    if (!data) return;
-
-    // Check if the data is for vehicle search or sortiment search
-    if (data?.type === "vehicle") {
-      // Extract vehicle search parameters
-      const vyrobce = data.filters?.vyrobce?.label;
-      const objem = data.filters?.objem?.label;
-      const model = data.filters?.model?.label;
-      const rok_vyroby = data.filters?.year?.label;
-
-      // Track vehicle search event
-      trackVehicleSearch({ vyrobce, objem, model, rok_vyroby });
-    }
-    else {
-      // For sortiment search, extract category
-      const category = data.page_category;
-      
-      // Track sortiment search event
-      trackSortimentSearch({ category });
-    }
-};
-
-  // Transform sortiment data to include full image URLs
-  const transformedSortimentData = useMemo(() => {
-    if (!sortimentData) return {};
-
-    return Object.fromEntries(
-      Object.entries(sortimentData).map(([key, categoryData]) => [
-        key,
-        {
-          ...categoryData,
-          items: categoryData.items.map((item) => ({
-            ...item,
-            obrazek: item.obrazek ? `${serverUrl}/GoldFren_Media/${key}/image/${item.obrazek}` : null,
-            vektor: item.vektor ? `${serverUrl}/GoldFren_Media/${key}/vector/${item.vektor}`: null,
-          })),
-        },
-      ])
-    );
-  }, [sortimentData]);
-
-  // Detect when data is ready atleast one category has items
-  useEffect(() => {
-    if (searchData?.type === "vehicle" && transformedSortimentData) {
-      const hasItems = Object.values(transformedSortimentData).some(category => category.items.length > 0);
-      if (hasItems) {
-        setIsDataReady(true);
+  // Track new searches and keep their pagination shareable.
+  const isSearchComplete = (data, selectedCategory) => {
+    const next = new URLSearchParams(params);
+    for (const key of ["category", "catalog", "page", "size", "sort", "filters"]) next.delete(key);
+    if (data) {
+      next.set("catalog", JSON.stringify(data));
+      const { filters, category } = data;
+      if (data.vozidlo_kod) {
+        trackVehicleSearch({
+          vyrobce: filters.vyrobce?.label,
+          objem: filters.objem?.label,
+          model: filters.model?.label,
+          rok_vyroby: filters.year?.label,
+        });
       } else {
-        // Set data ready even if no items to show no results message
-        setIsDataReady(true);
-      }
-    } else {
-      setIsDataReady(true);
-    }
-  }, [transformedSortimentData, searchData]);
-
-  // Scroll to the h2 title when data is ready
-  useEffect(() => {
-    if (!isDataReady) return;
-
-    // Header offset for fixed header
-    const headerOffset = 80;
-
-    // Choose the target element where to scroll
-    const targetElement = vehicleTitleRef.current || sortimentTitleRef.current;
-    if (!targetElement) return;
-
-    // Get the position
-    const elementPosition = targetElement.getBoundingClientRect().top;
-    const offsetPosition = elementPosition + window.pageYOffset - headerOffset;
-
-    // Scroll to the position with smooth animation
-    window.scrollTo({
-      top: offsetPosition,
-      behavior: "smooth"
-    });
-  }, [isDataReady]);
-
-  // Helper to flatten filter values for API
-  const flattenFilters = (filters) => {
-    if (!filters) return {};
-    const result = {};
-    for (const [key, val] of Object.entries(filters)) {
-      if (val && typeof val === "object" && "value" in val) {
-        result[key] = val.value;
-      } else {
-        result[key] = val;
+        trackSortimentSearch({ category: categories.find(({ key }) => key === category)?.page_category });
       }
     }
-    return result;
+    if (!data && selectedCategory && selectedCategory !== categories[0].key) {
+      next.set("category", selectedCategory);
+    }
+    if (next.toString() !== params.toString()) {
+      setParams(next, { replace: !encoded && !data, preventScrollReset: true });
+    }
   };
 
-  // Check if vehicle search has no results
-  const hasVehicleResults = transformedSortimentData && 
-    Object.values(transformedSortimentData).some(category => category.items.length > 0);
+  // Scroll to the result title when the submitted search is displayed.
+  useEffect(() => {
+    if (!encoded || !titleRef.current) return;
+    const top = titleRef.current.getBoundingClientRect().top + window.scrollY - 80;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top, behavior: reducedMotion ? "auto" : "smooth" });
+  }, [encoded]);
 
-  // No Data Found Component
-  const NoDataFound = ({ type }) => (
-    <div className="flex flex-col items-center justify-center px-4 mb-12 mt-8">
-      <div className="bg-white rounded-2xl shadow-lg p-8 w-full mx-auto text-center border border-gray-200">
-        <div className="text-red-600 mb-6">
-          <SearchX 
-            size={80} 
-            className="mx-auto animate-bounce-horizontal hover:animate-pulse transition-all duration-300" 
-          />
-        </div>
-        <h3 className="text-xl font-semibold text-gray-700 mb-4">
-          {type === 'vehicle' ? t('noVehicleResults') : t('noSortimentResults')}
-        </h3>
-        <p className="text-gray-500">
-          {type === 'vehicle' 
-            ? t('noVehicleResultsDescription') 
-            : t('noSortimentResultsDescription')
-          }
-        </p>
-      </div>
-    </div>
-  );
+  const productFilters = Object.fromEntries(Object.entries(search?.filters || {}).map(([key, value]) => [
+    key, value?.value ?? value,
+  ]));
+  if (search?.product === "kotouce" && productFilters.typ) {
+    productFilters.typ = discTypes[productFilters.typ];
+  }
 
   return (
     <div className="container mx-auto bg-white">
-      <h1 className="text-3xl font-bold mb-8 text-center mt-8">{t('searchTitle')}</h1>
+      <header className="px-4 pt-7 pb-5 text-center sm:pt-9 sm:pb-7">
+        <h1 className="text-2xl font-bold tracking-tight text-gray-950 sm:text-3xl">{t("searchTitle")}</h1>
+        <p className="mx-auto mt-2 max-w-2xl text-sm text-gray-600 sm:text-base">{t("homeCatalog.search_help")}</p>
+      </header>
 
       {/* Search form component */}
-      <SearchForm isSearchComplete={isSearchComplete} />
+      <SearchForm
+        key={encoded || "search"}
+        initialSearch={search || { category: draftCategory }}
+        isSearchComplete={isSearchComplete}
+      />
 
       {/* Show search results when search is complete */}
-      {searchData && (
-        searchData.type === "vehicle" && searchData.vozidlo_kod ? (
-          <div>
-            {/* Vehicle title */}
-            {isDataReady && (
-              <div>
-              <h2 ref={vehicleTitleRef} className="text-3xl font-bold mt-4 text-left ml-4 mr-4">
-                {searchData.filters.vyrobce?.label || searchData.filters.vyrobce} {searchData.filters.model?.label || searchData.filters.model}
-              </h2>
-                <p className="font-light text-sm text-left ml-4 mr-4">
-                  {searchData.filters.year?.label || searchData.filters.year}
-                </p>
-              </div>
-            )}
-
-            {/* Show no results message if no data found */}
-            {isDataReady && !hasVehicleResults && (
-              <NoDataFound type="vehicle" />
-            )}
-
-            {/* Show sortiment data */}
-            {transformedSortimentData && Object.entries(transformedSortimentData).map(([key, categoryData]) => (
-              categoryData.items.length > 0 && (
-                <div key={key} className="mb-4">
-                  {/* Category title */}
-                  <h3 className="text-2xl font-semibold capitalize mt-4 ml-4 mr-4">{t(key)}</h3>
-
-                  {/* Display the data with Datagrid component */}
-                  <div className="p-4 md:p-6">
-                    <DataGrid
-                      category={key}
-                      apiCategory={key + "_home"}
-                      apiData={categoryData.items}
-                      listAll={true}
-                    />
-                  </div>
-                </div>
-              )
-            ))}
+      {search && (vehicleSearch ? (
+        <div>
+          <h2 ref={titleRef} className="text-3xl font-bold mt-4 text-left ml-4 mr-4">
+            {search.filters.vyrobce?.label} {search.filters.model?.label}
+          </h2>
+          <p className="font-light text-sm text-left ml-4 mr-4">{search.filters.year?.label}</p>
+          {summary.isPending ? (
+            <RouteLoading />
+          ) : summary.isError ? (
+            <RequestError message={t("error.loading_failed")} retryLabel={t("error.retry")} onRetry={() => summary.refetch()} />
+          ) : !fitments.length ? (
+            <NoDataFound type="vehicle" />
+          ) : (
+            <>
+              {fitments.length > 1 && (
+                <nav aria-label={t("homeCatalog.result_groups")} className="mx-4 mt-4 flex flex-wrap gap-2">
+                  {fitments.map(([category, { items }]) => (
+                    <a key={category} href={`#results-${category}`} className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-medium text-gray-800 hover:border-red-200 hover:bg-red-50 hover:text-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600">
+                      {t(category)}<span className="rounded bg-gray-100 px-1.5 text-xs tabular-nums">{items.length}</span>
+                    </a>
+                  ))}
+                </nav>
+              )}
+              {fitments.map(([category, { items }]) => (
+                <section key={category} id={`results-${category}`} className="mb-4 scroll-mt-24 px-4 pt-4 md:px-6">
+                  <h3 className="mb-3 text-xl font-semibold text-gray-950">{t(category)}</h3>
+                  <PublicDataGrid
+                    category={category}
+                    apiCategory={category + "_home"}
+                    apiData={items.map((item) => addMediaUrls(item, category))}
+                    listAll={true}
+                  />
+                </section>
+              ))}
+            </>
+          )}
+        </div>
+      ) : (
+        <div>
+          <h2 ref={titleRef} className="text-3xl font-bold mt-4 mb-4 text-left ml-4 mr-4">
+            {t(`search.${search.category}.title`)}
+          </h2>
+          <div className="p-4 md:p-6">
+            <PublicDataGrid
+              key={encoded}
+              category={search.product}
+              apiCategory={search.category}
+              catalogPath={catalogApi(`${search.product}/filter/`)}
+              filters={productFilters}
+              emptyState={<NoDataFound type="sortiment" />}
+            />
           </div>
-        ) : (
-          
-          // If not vehicle search, show category data
-          <div>
-            {/* Sortiment title - only show if there are results else show placeholder */}
-            {isDataReady && searchData.hasResults ? (
-              <h2 ref={sortimentTitleRef} className="text-3xl font-bold mt-4 mb-4 text-left ml-4 mr-4">
-                {t(`search.${searchData.category}.title`)}
-              </h2>
-            ) : (
-              <div>
-                <h2 className="text-3xl font-bold mt-4 text-left ml-4 mr-4">
-                  {t(`search.${searchData.category}.not_found`)}
-                </h2>
-                <p className="font-light text-sm text-left ml-4 mr-4">
-                  {t(`search.try_again`)}
-                </p>
-              </div>
-            )}
-
-            {/* Show no results message if no data found */}
-            {isDataReady && !searchData.hasResults && (
-              <NoDataFound type="sortiment" />
-            )}
-
-            {/* Display the data with Datagrid component only if there are results */}
-            {searchData.hasResults && (
-              <div className="p-4 md:p-6">
-                <DataGrid
-                  category={searchData.page_category}
-                  apiCategory={searchData.category}
-                  apiUrl={serverUrl + searchData.api}
-                  filters={flattenFilters(searchData.filters)}
-                />
-              </div>
-            )}
-          </div>
-        )
-      )}
+        </div>
+      ))}
     </div>
   );
 }

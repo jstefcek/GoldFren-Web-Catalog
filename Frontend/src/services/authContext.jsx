@@ -1,93 +1,116 @@
 // AuthContext.js
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { useNavigate } from "react-router-dom";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 const AuthContext = createContext();
 const sessionKeys = ["user_logged_in", "access_token", "session_data", "token_expire"];
 
+function readSession() {
+  try {
+    if (sessionStorage.getItem("user_logged_in") !== "true") return null;
+    return JSON.parse(sessionStorage.getItem("session_data"));
+  } catch {
+    return null;
+  }
+}
+
+function sessionUser(session) {
+  const user = session?.user;
+  if (!session?.access || !user?.isActive || !user?.isInternal || !Number.isFinite(session.expire) ||
+      session.expire * 1000 <= Date.now()) return null;
+
+  const firstname = user.first_name || "User";
+  const surname = user.last_name || "";
+  return {
+    username: user.username || "",
+    displayName: `${firstname.charAt(0)}. ${surname}`,
+    fullName: `${firstname} ${surname}`,
+    loggedIn: true,
+    isAdmin: user.isAdmin || false,
+    isActive: user.isActive,
+    isInternal: user.isInternal,
+    canViewUsers: user.canViewUsers === true,
+    canAddUsers: user.canAddUsers === true,
+    canChangeUsers: user.canChangeUsers === true,
+    access_token: session.access,
+    raw: session,
+  };
+}
+
 export function AuthProvider({ children }) {
-  const [userInfo, setUserInfo] = useState(null);
-  const [initialized, setInitialized] = useState(false);
+  const [session, setSession] = useState(readSession);
+  const [logoutState, setLogoutState] = useState(null);
+  const userInfo = useMemo(() => sessionUser(session), [session]);
+  const queryClient = useQueryClient();
+  const sessionToken = useRef(userInfo?.access_token);
   const navigate = useNavigate();
-  const logoutTimerRef = useRef(null);
+  const location = useLocation();
   const { t } = useTranslation();
 
-  const logout = (reason = "") => {
-    clearTimeout(logoutTimerRef.current);
+  const logout = useCallback((reason = "", returnTo) => {
+    const state = { message: reason, returnTo };
+    queryClient.removeQueries({ queryKey: ["catalog", "private"] });
     sessionKeys.forEach((key) => sessionStorage.removeItem(key));
-    setUserInfo(null);
+    setLogoutState(state);
+    setSession(null);
     window.dispatchEvent(new Event("userLoginChange"));
-    
-    // Redirect user to login page
+
+    // Redirect user to login page.
     navigate("/login", {
       replace: true,
-      state: reason ? { message: reason } : undefined
-      });
-  };
+      state,
+    });
+  }, [navigate, queryClient]);
 
-  const loadUser = () => {
-    clearTimeout(logoutTimerRef.current);
-    const loggedIn = sessionStorage.getItem("user_logged_in") === "true";
-    if (loggedIn) {
-      const sessionDataRaw = sessionStorage.getItem("session_data");
-      try {
-        // Parse the session data and extract user information
-        const sessionData = JSON.parse(sessionDataRaw);
-        const delay = sessionData?.expire * 1000 - Date.now();
-        if (!sessionData?.access || !sessionData.user?.isActive || !sessionData.user?.isInternal ||
-            typeof sessionData.user.canViewUsers !== "boolean" ||
-            !Number.isFinite(delay) || delay <= 0) {
-          logout(t("login_screen.session_expired"));
-          return;
-        }
-        const firstname = sessionData?.user?.first_name || "User";
-        const surname = sessionData?.user?.last_name || "";
-        const username = sessionData?.user?.username || "";
-
-        // Set user information in the context
-        setUserInfo({
-          username: username,
-          displayName: `${firstname.charAt(0)}. ${surname}`,
-          fullName: `${firstname} ${surname}`,
-          loggedIn: true,
-          isAdmin: sessionData?.user?.isAdmin || false,
-          isActive: sessionData?.user?.isActive || false,
-          isInternal: sessionData?.user?.isInternal || false,
-          canViewUsers: sessionData.user.canViewUsers === true,
-          canAddUsers: sessionData.user.canAddUsers === true,
-          canChangeUsers: sessionData.user.canChangeUsers === true,
-          access_token: sessionData.access,
-          raw: sessionData
-        });
-
-        // Check the actual token expiration when the session timer fires.
-        logoutTimerRef.current = setTimeout(loadUser, Math.min(delay, 2 ** 31 - 1));
-
-      } catch {
-        logout(t("login_screen.session_expired"));
-      }
-    } else {
-      setUserInfo(null);
-    }
-  };
-
-  useEffect(() => {
-    loadUser();
-    setInitialized(true);
-
-    window.addEventListener("userLoginChange", loadUser);
-
-    return () => {
-      if (logoutTimerRef.current) {
-        clearTimeout(logoutTimerRef.current);
-      }
-      window.removeEventListener("userLoginChange", loadUser);
-    };
+  // Keep the dashboard and permission checks in sync with the server.
+  const refreshSession = useCallback((token, user) => {
+    const current = readSession();
+    if (current?.access !== token) return;
+    const updated = { ...current, user };
+    sessionStorage.setItem("session_data", JSON.stringify(updated));
+    setSession(updated);
   }, []);
 
+  // Discard private results when a different session is restored.
+  useEffect(() => {
+    const token = userInfo?.access_token;
+    if (sessionToken.current !== token) {
+      queryClient.removeQueries({ queryKey: ["catalog", "private"] });
+      sessionToken.current = token;
+    }
+  }, [queryClient, userInfo?.access_token]);
+
+  useEffect(() => {
+    const loadUser = () => {
+      const current = readSession();
+      if (current) setLogoutState(null);
+      setSession(current);
+    };
+    window.addEventListener("userLoginChange", loadUser);
+    return () => window.removeEventListener("userLoginChange", loadUser);
+  }, []);
+
+  useEffect(() => {
+    if (!userInfo) return;
+    const expiresAt = session.expire * 1000;
+    let timer;
+    const schedule = () => {
+      const remaining = expiresAt - Date.now();
+      if (remaining > 0) {
+        timer = setTimeout(schedule, Math.min(remaining, 2 ** 31 - 1));
+      } else {
+        const path = location.pathname + location.search + location.hash;
+        logout(t("login_screen.session_expired"), /^\/admin(?:[/?#]|$)/.test(path) ? path : undefined);
+      }
+    };
+    schedule();
+    return () => clearTimeout(timer);
+  }, [session, userInfo, location, logout, t]);
+
   return (
-    <AuthContext.Provider value={{ userInfo, initialized, logout }}>
+    <AuthContext.Provider value={{ userInfo, logout, logoutState, refreshSession }}>
       {children}
     </AuthContext.Provider>
   );

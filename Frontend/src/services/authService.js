@@ -1,6 +1,6 @@
 import { securityUtils } from '../utils/security.js';
 
-const serverUrl = import.meta.env.VITE_API_URL;
+const serverUrl = import.meta.env.VITE_API_URL || window.location.origin;
 
 export class AuthService {
   constructor() {
@@ -64,7 +64,7 @@ export class AuthService {
         window.dispatchEvent(new Event("userLoginChange"));
     } catch (storageError) {
         console.error("Storage error:", storageError);
-      throw new Error("Failed to store session data");
+      throw new Error("Failed to store session data", { cause: storageError });
     }
   }
 
@@ -86,17 +86,12 @@ export class AuthService {
     }
 
     // Abort any pending request
-    if (this.abortController) {
-      this.abortController.abort();
-    }
+    this.abortController?.abort();
 
     // Create new abort controller
-    this.abortController = new AbortController();
-    const timeoutId = setTimeout(() => {
-      if (this.abortController) {
-        this.abortController.abort();
-      }
-    }, timeoutMs);
+    const controller = new AbortController();
+    this.abortController = controller;
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
       // Encode credentials securely
@@ -107,28 +102,27 @@ export class AuthService {
       const response = await fetch(`${serverUrl}/api/goldfren/v2/auth/`, {
         method: "POST",
         headers,
-        signal: this.abortController.signal,
+        signal: controller.signal,
         credentials: 'same-origin',
         mode: 'cors',
       });
-
-      clearTimeout(timeoutId);
 
       if (!response.ok) {
         this.handleHTTPError(response);
       }
 
       const data = await response.json();
+      controller.signal.throwIfAborted();
       this.storeSessionData(data);
 
       return data;
 
     } catch (err) {
-      clearTimeout(timeoutId);
-      this.logError(err);
+      if (this.abortController === controller) this.logError(err);
       throw err;
     } finally {
-      this.abortController = null;
+      clearTimeout(timeoutId);
+      if (this.abortController === controller) this.abortController = null;
     }
   }
 

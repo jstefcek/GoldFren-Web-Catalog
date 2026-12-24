@@ -1,13 +1,16 @@
 import base64
 import csv
+import json
 from io import StringIO
 
 from django.contrib.auth.models import Group, Permission, User
 from django.core.cache import cache
 from django.test import TestCase, override_settings
+from django.urls import reverse
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
+from Accounts.models import AccountSignIn
 from goldfren.database import CORE_DB
 
 
@@ -75,6 +78,51 @@ class AccountMySQLContracts(TestCase):
         self.assertEqual(saved.json()["first_name"], "Updated")
         self.assertEqual(self.client.get("/api/goldfren/internal/users/").status_code, 200)
 
+    def test_internal_user_can_edit_only_their_own_contact_details(self):
+        """Allow self-service profile updates without granting account management."""
+        profile = self.base + "auth/profile/"
+        self.assertEqual(self.client.patch(profile, {"first_name": "Ava"}, format="json").status_code, 401)
+        self.authorize(self.external)
+        self.assertEqual(self.client.patch(profile, {"first_name": "Ava"}, format="json").status_code, 403)
+
+        self.authorize(self.regular)
+        self.assertEqual(self.client.patch(profile, {"email": "invalid"}, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(profile, {
+            "first_name": "Ava", "is_staff": True, "id": self.reader.pk,
+        }, format="json").status_code, 400)
+        self.regular.refresh_from_db()
+        self.assertEqual(self.regular.first_name, "")
+
+        update = self.client.patch(profile, {
+            "first_name": " Áva ", "last_name": "Rider", "email": "ava@example.invalid",
+        }, format="json")
+        self.assertEqual(update.status_code, 200)
+        self.assertEqual(update["Cache-Control"], "no-store")
+        self.assertEqual(update.json()["id"], self.regular.pk)
+        self.assertEqual(update.json()["first_name"], "Áva")
+        self.assertEqual(update.json()["email"], "ava@example.invalid")
+        self.assertFalse(update.json()["canChangeUsers"])
+        self.assertFalse(update.json()["isAdmin"])
+        self.assertEqual(self.client.get(self.base + "auth/session/").json(), update.json())
+        self.assertEqual(self.client.patch(profile, {"email": ""}, format="json").json()["email"], "")
+        self.reader.refresh_from_db()
+        self.assertEqual(self.reader.first_name, "")
+
+    def test_account_grid_filters_within_the_selected_group(self):
+        """Combine group, name and status filtering with stable paginated ordering."""
+        self.authorize(self.delegated)
+        params = {
+            "group": "Internal", "ordering": "first_name", "page_size": 1,
+            "grid_filters": json.dumps([["username", "edit"], ["username", "read"], ["is_valid", "true"]]),
+        }
+        first = self.client.get(self.base + "users/", params).json()
+        self.assertEqual(first["count"], 2)
+        second = self.client.get(self.base + "users/", {**params, "page": 2}).json()
+        self.assertEqual({first["data"][0]["username"], second["data"][0]["username"]}, {"editable-user", "read-only"})
+        self.assertEqual(self.client.get(self.base + "users/", {
+            **params, "grid_filters": '[["password","foo"]]',
+        }).status_code, 400)
+
     def test_registration_validates_password_and_restricts_staff_assignment(self):
         """Check password policy and ensure account managers cannot create staff accounts."""
         registration = self.base + "users/register/"
@@ -116,12 +164,46 @@ class AccountMySQLContracts(TestCase):
         self.assertTrue(data["user"]["canChangeUsers"])
 
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {data['access']}")
+        session = self.client.get(self.base + "auth/session/")
+        self.assertEqual(session.status_code, 200)
+        self.assertEqual(session.json(), data["user"])
         self.assertEqual(self.client.get(self.base + "users/").status_code, 200)
         changed = self.client.post(self.base + "users/change_password/", {
             "old_password": self.password, "new_password": "different long+Catalog-key=5945",
         }, format="json")
         self.assertEqual(changed.status_code, 200)
+        self.assertEqual(self.client.get(self.base + "auth/session/").status_code, 401)
         self.assertEqual(self.client.get(self.base + "users/").status_code, 401)
+
+    def test_activity_keeps_only_the_last_five_successful_account_sign_ins(self):
+        """Return the newest successful sign-ins only to the account that owns them."""
+        activity = self.base + "auth/activity/"
+        self.assertEqual(self.client.get(activity).status_code, 401)
+        credentials = base64.b64encode(f"{self.delegated.username}:{self.password}".encode()).decode()
+        attempted = base64.b64encode(f"{self.delegated.username}:incorrect".encode()).decode()
+        ids = []
+        for _ in range(7):
+            login = self.client.post(self.base + "auth/", HTTP_AUTHORIZATION=f"Basic {credentials}")
+            self.assertEqual(login.status_code, 200)
+            ids.append(AccountSignIn.objects.filter(user=self.delegated).first().id)
+        self.assertEqual(self.client.post(self.base + "auth/", HTTP_AUTHORIZATION=f"Basic {attempted}").status_code, 401)
+        self.assertEqual(AccountSignIn.objects.filter(user=self.delegated).count(), 5)
+
+        self.authorize(self.reader)
+        other_account = self.client.get(activity, {"user_id": self.delegated.pk})
+        self.assertEqual(other_account.status_code, 200)
+        self.assertEqual(other_account.json()["sign_ins"], [])
+        self.authorize(self.external)
+        self.assertEqual(self.client.get(activity).status_code, 403)
+
+        self.authorize(self.delegated)
+        own = self.client.get(activity)
+        self.assertEqual(own.status_code, 200)
+        self.assertEqual(own["Cache-Control"], "no-store")
+        body = own.json()
+        self.assertIn("member_since", body)
+        self.assertEqual([row["id"] for row in body["sign_ins"]], list(reversed(ids[-5:])))
+        self.assertTrue(all(set(row) == {"id", "signed_in_at"} for row in body["sign_ins"]))
 
     def test_user_export_respects_group_selection_and_permissions(self):
         """Intersect selected account IDs with the authorized, filtered account list."""
@@ -152,6 +234,7 @@ class AccountMySQLContracts(TestCase):
         self.assertEqual(token["group"], "External")
         self.assertEqual(data["expire"], token["exp"])
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {data['access']}")
+        self.assertEqual(self.client.get(self.base + "auth/session/").status_code, 403)
         self.assertEqual(self.client.get(self.base + "users/").status_code, 403)
         self.assertEqual(self.client.get(self.base + "kotouce/?states=true").status_code, 403)
 
@@ -163,5 +246,5 @@ class AccountMySQLContracts(TestCase):
             content_type__app_label="auth", codename__in=("view_user", "change_user", "view_group", "change_group"),
         ))
         self.client.force_login(self.delegated)
-        self.assertEqual(self.client.get("/admin/auth/user/").status_code, 403)
-        self.assertEqual(self.client.get("/admin/auth/group/").status_code, 403)
+        self.assertEqual(self.client.get(reverse("admin:auth_user_changelist")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("admin:auth_group_changelist")).status_code, 403)

@@ -1,11 +1,7 @@
 import LoginLayout from '../components/OtherPages/LoginPage';
 
 function Login() {
-  return (
-    <div className="container mx-auto mb-8">
-      <LoginLayout />
-    </div>
-  );
+  return <LoginLayout />;
 }
 
 export default Login;

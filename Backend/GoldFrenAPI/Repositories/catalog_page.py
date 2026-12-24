@@ -15,6 +15,14 @@ def order_by(value, tie_breaker="row_id ASC"):
     return f"{field} {direction}, {tie_breaker}"
 
 
+def group_grid_filters(filters):
+    """Keep terms within a column alternatives to one another."""
+    grouped = {}
+    for column, term in filters:
+        grouped.setdefault(column, []).append(term)
+    return grouped
+
+
 def catalog_rows(rows):
     """Convert publication flags to the boolean representation used by the API."""
     for row in rows:

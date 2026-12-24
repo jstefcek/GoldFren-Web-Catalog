@@ -1,4 +1,9 @@
-import {useState, useEffect, useRef, useMemo, useCallback, useDeferredValue, memo,} from "react";
+import { Button } from "../ui/shadcn/button";
+import { Input } from "../ui/shadcn/input";
+import { useAdminCatalogRead } from "../../hooks/UseAdminCatalogQuery";
+import { readCatalogCollection } from "../../hooks/UseCatalogQuery";
+import { catalogApi } from "../../services/apiClient";
+import {useState, useRef, useMemo, useCallback, useDeferredValue, memo,} from "react";
 
 const LoadingSkeleton = memo(function LoadingSkeleton({ rows = 7 }) {
   return (
@@ -88,7 +93,7 @@ const Column = memo(function Column({
 
       {/* Filter Field */}
       <div className="relative w-full mb-2">
-        <input
+        <Input
           type="text"
           value={filterValue}
           placeholder={t("Filtrovat")}
@@ -96,7 +101,7 @@ const Column = memo(function Column({
           disabled={disabled}
           className="w-full px-2 py-1 pr-7 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-gray-500 disabled:bg-gray-100 disabled:text-gray-500"
         />
-        <button
+        <Button variant="outline" size="sm"
           type="button"
           onClick={() => onFilterChange("")}
           disabled={disabled || !filterValue}
@@ -106,7 +111,7 @@ const Column = memo(function Column({
           aria-label={t("Vymazat filtr")}
         >
           ×
-        </button>
+        </Button>
       </div>
 
       {children}
@@ -166,7 +171,7 @@ const ItemRow = memo(function ItemRow({
     <div className={`${base} ${rowTone} ${hover}`} title={title || ""}>
       <span className={textCls}>{itemText}</span>
 
-      <button
+      <Button variant="outline" size="sm"
         type="button"
         onClick={onClick}
         disabled={disabled}
@@ -175,10 +180,20 @@ const ItemRow = memo(function ItemRow({
         } ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
       >
         {buttonLabel}
-      </button>
+      </Button>
     </div>
   );
 });
+
+// Read both assignment lists while keeping their editable draft local to the board.
+async function readAssignmentBoard(path, { params, token, signal }) {
+  const options = { token, signal };
+  const [assigned, available] = await Promise.all([
+    readCatalogCollection(params.assigned, options),
+    readCatalogCollection(path, options),
+  ]);
+  return { assigned, available, changes: [] };
+}
 
 /* =========================
    SetupBoard component
@@ -191,9 +206,7 @@ const SetupBoard = memo(function SetupBoard({
   disabled,
   onChange,
   onBlur,
-  dialogConfig,
   rowData,
-  access_token = null,
 }) {
   const normalizeBoard = useCallback(
     (board) => ({
@@ -204,14 +217,16 @@ const SetupBoard = memo(function SetupBoard({
     []
   );
 
-  const [boardLoading, setBoardLoading] = useState(false);
-  const [boardError, setBoardError] = useState(null);
-
+  const rowId = rowData?.kod ?? rowData?.id;
+  const query = useAdminCatalogRead(rowId ? catalogApi(`vozidla/sortiment/available/${rowId}/type/${col.key}/`) : null, {
+    params: { assigned: catalogApi(`vozidla/sortiment/assaigned/${rowId}/type/${col.key}/`) },
+    scope: ["vehicles", "assignments"],
+    read: readAssignmentBoard,
+    staleTime: 0,
+  });
+  const boardLoading = query.isPending;
   const touchedRef = useRef(false);
-  const lastEmittedRef = useRef(null);
-
-  const doneFetchKeyRef = useRef(null);
-  const inFlightFetchKeyRef = useRef(null);
+  const [draft, setDraft] = useState(null);
 
   const [filters, setFilters] = useState({
     assigned: "",
@@ -229,7 +244,8 @@ const SetupBoard = memo(function SetupBoard({
     const seen = new Map();
 
     return (items || []).map((raw, idx) => {
-      const label = raw.sortiment || raw.label || raw.name || raw.id || "";
+      const label = raw.cislo_dilu ? [raw.cislo_dilu, raw.pozice_nazev].filter(Boolean).join(" - ")
+        : raw.sortiment || raw.label || raw.name || raw.id || "";
       const base =
         `${raw.kod ?? raw.id ?? ""}|${raw.pozice ?? ""}|${label}`.trim() ||
         `${prefix}|${idx}`;
@@ -242,6 +258,7 @@ const SetupBoard = memo(function SetupBoard({
       return {
         ...raw,
         label,
+        sortiment: label,
         __key: raw.__key || key,
         __search: (raw.__search || label).toString().toLowerCase(),
       };
@@ -257,94 +274,7 @@ const SetupBoard = memo(function SetupBoard({
     [enrichItems]
   );
 
-  const [boardData, setBoardData] = useState(() =>
-    enrichBoard(normalizeBoard(value))
-  );
-
-  useEffect(() => {
-    if (value === lastEmittedRef.current) return;
-    const next = enrichBoard(normalizeBoard(value));
-    setBoardData(next);
-  }, [value, normalizeBoard, enrichBoard]);
-
-  useEffect(() => {
-    const currentEndpoint = dialogConfig?.currentEndpoint;
-    const availableEndpoint = dialogConfig?.availableEndpoint;
-    const rowId = rowData?.kod || rowData?.id;
-
-    if (!currentEndpoint || !availableEndpoint || !rowId) return;
-
-    const fetchKey = `${rowId}::${col.key}`;
-
-    if (doneFetchKeyRef.current === fetchKey) return;
-    if (inFlightFetchKeyRef.current === fetchKey) return;
-
-    inFlightFetchKeyRef.current = fetchKey;
-
-    const controller = new AbortController();
-    let cancelled = false;
-
-    const fetchBoardData = async () => {
-      setBoardLoading(true);
-      setBoardError(null);
-
-      try {
-        const headers = access_token
-          ? { Authorization: `Bearer ${access_token}` }
-          : {};
-        
-        const [assignedRes, availableRes] = await Promise.all([
-          fetch(currentEndpoint(rowId, col.key), { signal: controller.signal, headers }),
-          fetch(availableEndpoint(rowId, col.key), { signal: controller.signal, headers }),
-        ]);
-
-        if (cancelled) return;
-
-        const assignedJson = assignedRes.ok ? await assignedRes.json() : [];
-        const availableJson = availableRes.ok ? await availableRes.json() : [];
-
-        const nextBoard = enrichBoard({
-          assigned: assignedJson,
-          available: availableJson,
-          changes: [],
-        });
-
-        doneFetchKeyRef.current = fetchKey;
-
-        lastEmittedRef.current = nextBoard;
-        setBoardData(nextBoard);
-        onChange(col.key, nextBoard);
-      } catch (err) {
-        if (cancelled) return;
-        if (err?.name === "AbortError") return;
-        setBoardError(err?.message || "Failed to load data");
-      } finally {
-        if (inFlightFetchKeyRef.current === fetchKey) {
-          inFlightFetchKeyRef.current = null;
-        }
-        if (!cancelled) setBoardLoading(false);
-      }
-    };
-
-    fetchBoardData();
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-      if (inFlightFetchKeyRef.current === fetchKey) {
-        inFlightFetchKeyRef.current = null;
-      }
-    };
-  }, [
-    col.key,
-    dialogConfig?.currentEndpoint,
-    dialogConfig?.availableEndpoint,
-    rowData?.kod,
-    rowData?.id,
-    enrichBoard,
-    onChange,
-    access_token,
-  ]);
+  const boardData = useMemo(() => draft ?? enrichBoard(normalizeBoard(query.data ?? value)), [draft, enrichBoard, normalizeBoard, query.data, value]);
 
   const labels = useMemo(
     () => ({
@@ -374,10 +304,7 @@ const SetupBoard = memo(function SetupBoard({
       if (disabled) return;
 
       const enriched = enrichBoard(next);
-      lastEmittedRef.current = enriched;
-
-
-      setBoardData(enriched);
+      setDraft(enriched);
       onChange(col.key, enriched);
 
       markTouchedOnce();
@@ -505,8 +432,11 @@ const SetupBoard = memo(function SetupBoard({
   return (
     <div className="flex flex-col gap-3 w-full">
       {/* Board error - text */}
-      {boardError && (
-        <div className="text-sm text-red-600">{t("Nepodařilo se načíst data")}</div>
+      {query.isError && !draft && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-800">
+          {t("error.loading_failed")}
+          <Button size="sm" variant="outline" onClick={() => query.refetch()}>{t("error.retry")}</Button>
+        </div>
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-8">

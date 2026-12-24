@@ -3,12 +3,16 @@ from dataclasses import dataclass
 
 from django.contrib.auth.models import Group, User
 from django.db.models import Count, Q, QuerySet, Window
+from django.db.models import CharField, F
+from django.db.models.functions import Cast
 from rest_framework.exceptions import NotFound
 
 from GoldFrenAPI.Authentication.Auth_Serializers import UserSerializer
+from GoldFrenAPI.Repositories.catalog_page import group_grid_filters
 
 
 USER_COLUMNS = ("row_id", *UserSerializer.Meta.fields)
+ACCOUNT_GRID_FIELDS = ("username", "first_name", "last_name", "is_valid", "is_staff", "date_joined", "last_login")
 
 
 def users_for_group(group_name, user_id):
@@ -56,7 +60,7 @@ class AccountQuery:
         return self.rows(users.iterator(chunk_size=200))
 
 
-def accounts_query(*, ordering, search, caller_id, group=None, is_active=None):
+def accounts_query(*, ordering, search, caller_id, group=None, is_active=None, grid_filters=()):
     """Apply the group, status and text filters used by both account pages and exports."""
     users = users_for_group(group, caller_id)
     if is_active is not None:
@@ -66,4 +70,24 @@ def accounts_query(*, ordering, search, caller_id, group=None, is_active=None):
             Q(username__icontains=search) | Q(first_name__icontains=search)
             | Q(last_name__icontains=search) | Q(email__icontains=search),
         )
+    if grid_filters:
+        users = users.alias(
+            joined_text=Cast(F("date_joined"), CharField()),
+            login_text=Cast(F("last_login"), CharField()),
+        )
+    aliases = {"is_valid": "is_active", "date_joined": "joined_text", "last_login": "login_text"}
+    for column, terms in group_grid_filters(grid_filters).items():
+        matching = Q(pk__in=[])
+        for field in ACCOUNT_GRID_FIELDS if column == "all" else (column,):
+            name = aliases.get(field, field)
+            for term in terms:
+                if field in ("is_valid", "is_staff"):
+                    values = [value for value in (True, False) if term.lower() in f"{str(value).lower()} {int(value)}"]
+                    matching |= Q(**{f"{name}__in": values})
+                else:
+                    value = term.replace("T", " ", 1) if field in ("date_joined", "last_login") else term
+                    matching |= Q(**{f"{name}__icontains": value})
+        users = users.filter(matching)
+    if ordering.removeprefix("-") == "is_valid":
+        ordering = "-is_active" if ordering.startswith("-") else "is_active"
     return AccountQuery(users.order_by(ordering, "pk"))

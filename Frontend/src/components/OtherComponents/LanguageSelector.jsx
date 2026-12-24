@@ -1,41 +1,31 @@
-import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "../ui/shadcn/button";
 
-const languages = [
-  { code: "cs", name: "Česky", flagIcon: "/icons/czech.svg" },
-  { code: "en", name: "English", flagIcon: "/icons/english.svg" },
-  { code: "de", name: "Deutsch", flagIcon: "/icons/german.svg" },
-];
+import { supportedLanguages } from "../../localization/supportedLanguages";
+import { cn } from "../../utils/cn";
 
-export default function LanguageSelector() {
+export default function LanguageSelector({ className }) {
   const { t, i18n } = useTranslation();
 
-  const handleLanguageChange = useCallback((lng) => {
-    i18n.changeLanguage(lng);
-  }, [i18n]);
-
   return (
-    <div className="pt-4 border-t border-gray-200">
-      <div className="flex items-center justify-center mb-3">
-        <span className="text-sm text-gray-500">{t("selectLanguage")}</span>
-      </div>
-      <div className="flex justify-center space-x-3">
-        {languages.map((lang) => (
-          <button
-            key={lang.code}
-            type="button"
-            onClick={() => handleLanguageChange(lang.code)}
-            className={`flex items-center px-3 py-2 rounded-md border transition-all duration-200 ${
-              i18n.language === lang.code
-                ? "border-red-500 bg-red-50 text-red-700 shadow-sm"
-                : "border-gray-300 bg-white text-gray-700 hover:border-gray-400 hover:bg-gray-50"
-            }`}
+    <div role="group" aria-label={t("selectLanguage")} className={cn("mt-5 grid grid-cols-3 gap-1.5 border-t border-gray-200 pt-4 sm:mt-6 sm:gap-2", className)}>
+      {supportedLanguages.map(({ code, name, flagIcon }) => {
+        const selected = i18n.resolvedLanguage === code;
+        return (
+          <Button
+            key={code}
+            variant="outline"
+            size="sm"
+            lang={code}
+            aria-pressed={selected}
+            onClick={() => i18n.changeLanguage(code)}
+            className="gap-1 px-1 text-xs aria-pressed:border-red-200 aria-pressed:bg-red-50 aria-pressed:text-red-800 sm:gap-2 sm:px-3 sm:text-sm"
           >
-            <img src={lang.flagIcon} alt={lang.code} className="h-5 w-5 sm:mr-2" />
-            <span className="hidden sm:inline text-sm font-medium">{lang.name}</span>
-          </button>
-        ))}
-      </div>
+            <img src={flagIcon} alt="" className="size-4" />
+            {name}
+          </Button>
+        );
+      })}
     </div>
   );
 }

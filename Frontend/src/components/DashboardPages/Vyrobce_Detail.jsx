@@ -1,44 +1,29 @@
+import { AdminAddButton, AdminPage, AdminPageHeading } from "./AdminPage";
 import { useState } from "react";
 import AlertDialog from "../ui/Custom_AlertDialog";
-import CustomAddDialog from "../ui/Custom_AddDialog";
-import DataGrid_Admin from "../DataGrid/DataGrid_Admin";
+import AdminCatalogGrid from "../DataGrid/admin/AdminCatalogGrid";
 import { useAuth } from "../../services/authContext";
 import { useTranslation } from "react-i18next";
+import CustomAddDialog from "../ui/Custom_AddDialog";
 
-const serverUrl = import.meta.env.VITE_API_URL;
 
 export default function Vyrobce_Detail_Layout() {
   const { userInfo } = useAuth();
-    const [showDialog, setShowDialog] = useState(false);
-    const [refreshToken, setRefreshToken] = useState(Date.now());
-    const [alertData, setAlertData] = useState(null);
-    const { t } = useTranslation();
+  const [showDialog, setShowDialog] = useState(false);
+  const [alertData, setAlertData] = useState(null);
+  const { t } = useTranslation(["admin", "translation"]);
 
   return (
-    <div className="min-h-auto px-4 sm:px-6 lg:px-8 bg-gray-50 relative">
-      <div className="max-w-auto mx-auto mt-4">
-        {/* Page label */}
-        <h2 className="text-3xl font-bold text-gray-900">
-          {t("admin.vehicle_manufacturer.page_title")}
-        </h2>
-
-        {/* Add button */}
-        <button
-          className="mt-2 mb-4 px-6 py-4 bg-red-600 text-white font-bold rounded-md cursor-pointer hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2"
-          onClick={() => setShowDialog(true)}
-        >
-          {t("admin.vehicle_manufacturer.add_vehicle_button_text")}
-        </button>
+    <AdminPage>
+      <AdminPageHeading title={t("admin.vehicle_manufacturer.page_title")} actions={<AdminAddButton onClick={() => setShowDialog(true)}>{t("admin.vehicle_manufacturer.add_vehicle_button_text")}</AdminAddButton>} />
+      <div className="min-w-0">
 
         <div className="mt-2 mb-12">
-          <DataGrid_Admin
+          <AdminCatalogGrid
             category="vyrobce"
-            apiUrl={`${serverUrl}/api/goldfren/internal/vozidla/vyrobce?all_params=true`}
-            show_checkbox={false}
-            access_token={userInfo?.access_token}
-            refreshToken={refreshToken}
-            dialogMode={true}
-            dialogTitle="Editace výrobce vozidla"
+            label={t("admin.vehicle_manufacturer.page_title")}
+            selectable={false}
+            dialogTitle={t("admin.record_editor.edit_manufacturer")}
           />
         </div>
       </div>
@@ -46,13 +31,11 @@ export default function Vyrobce_Detail_Layout() {
       {/* Add dialog */}
       {showDialog && (
         <CustomAddDialog
-          isOpen={showDialog}
           onClose={() => setShowDialog(false)}
           category="vyrobce"
           access_token={userInfo?.access_token}
           onSuccess={() => {
             setShowDialog(false);
-            setRefreshToken(Date.now());
             setAlertData({
               title: "Úspěch",
               message: "Výrobce byl úspěšně vytvořen.",
@@ -61,15 +44,6 @@ export default function Vyrobce_Detail_Layout() {
               onClose: () => setAlertData(null),
             });
           }}
-          onError={(errMsg) =>
-            setAlertData({
-              title: "Chyba",
-              message: typeof errMsg === 'string' ? errMsg : 'Nastala neočekávaná chyba.',
-              type: "error",
-              duration: 7,
-              onClose: () => setAlertData(null),
-            })
-          }
         />
       )}
 
@@ -83,6 +57,6 @@ export default function Vyrobce_Detail_Layout() {
           onClose={alertData.onClose}
         />
       )}
-    </div>
+    </AdminPage>
   );
 }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { categories } from "./Categories";
 import { filterConfigs } from "./CategoriesFilters";
 import { CustomSelect } from "./ui/CustomSelect";
@@ -6,7 +6,7 @@ import { CustomRangeSlider } from "./ui/CustomRange";
 import { Button } from "./ui/CustomButton";
 import { Tooltip } from "./ui/CustomTooltip";
 import { Card } from "./ui/CustomCard";
-import i18next from "i18next";
+import { useTranslation } from "react-i18next";
 
 // CategoryIcon component to display category icons
 const CategoryIcon = ({ name }) => (
@@ -19,9 +19,10 @@ const CategoryIcon = ({ name }) => (
   />
 );
 
-export default function CategorySearch({ isSearchComplete }) {
-  const [selectedCat, setSelectedCat] = useState(categories[0].key);
-  const [formState, setFormState] = useState({});
+export default function CategorySearch({ isSearchComplete, initialSearch }) {
+  const { t } = useTranslation();
+  const [selectedCat, setSelectedCat] = useState(initialSearch?.category || categories[0].key);
+  const [formState, setFormState] = useState(initialSearch?.filters || {});
   const [resetSignal, setResetSignal] = useState(false);
   const [missingFields, setMissingFields] = useState([]);
   const currentCategory = categories.find((cat) => cat.key === selectedCat);
@@ -43,7 +44,8 @@ export default function CategorySearch({ isSearchComplete }) {
         return !!formState[field.dependsOn];
       }
 
-      return formState[field.dependsOn] === field.dependsOnValue;
+      const parent = formState[field.dependsOn];
+      return (parent?.value ?? parent) === field.dependsOnValue;
     },
     [formState]
   );
@@ -83,40 +85,9 @@ export default function CategorySearch({ isSearchComplete }) {
     [fields]
   );
 
-  // Set default value if the range slider is initialized
-  useEffect(() => {
-    const initialRangeValues = {};
-    
-    // If range should be shown give him init values
-    fields
-      .filter((field) => field.type === "range-slider" && shouldShowField(field))
-      .forEach((field) => {
-        const name = field.name;
-        
-        // Check for min value
-        if (formState[`${name}_min`] === undefined) {
-          initialRangeValues[`${name}_min`] = field.minValue;
-        }
-        
-        // Check for max value
-        if (formState[`${name}_max`] === undefined) {
-          initialRangeValues[`${name}_max`] = field.maxValue;
-        }
-      });
-      
-    // If the ranges are set then continue
-    if (Object.keys(initialRangeValues).length > 0) {
-      setFormState((prev) => ({
-        ...prev,
-        ...initialRangeValues,
-      }));
-    }
-  }, [selectedCat, fields, formState, shouldShowField]);
-
   // Enhanced handle input changes with dependent field reset
   const handleChange = (name) => (e) => {
     const newValue = e.target.value;
-    const vozidloKod = e.target.vozidlo_kod;
 
     // Reset dependent fields when this field changes
     resetDependentFields(name);
@@ -124,7 +95,6 @@ export default function CategorySearch({ isSearchComplete }) {
     setFormState((prev) => ({
       ...prev,
       [name]: newValue,
-      ...(vozidloKod && { ["vozidlo_kod"]: vozidloKod }),
     }));
 
     // Clear missing fields when user starts typing/selecting
@@ -138,7 +108,7 @@ export default function CategorySearch({ isSearchComplete }) {
     setFormState({});
     setResetSignal(!resetSignal);
     setMissingFields([]);
-    isSearchComplete(null);
+    isSearchComplete(null, selectedCat);
   };
 
   // Handle form submission and validate required fields
@@ -163,14 +133,7 @@ export default function CategorySearch({ isSearchComplete }) {
     const atLeastOneOptionalFilled = optionalFields.some(
       ({ name, type }) => {
         if (type === "range-slider") {
-          const minVal = formState[`${name}_min`];
-          const maxVal = formState[`${name}_max`];
-          
-          // Only consider filled if values differ from defaults
-          return (
-            (minVal !== undefined) ||
-            (maxVal !== undefined)
-          );
+          return true;
         } else {
           const val = formState[name];
           return (
@@ -189,7 +152,7 @@ export default function CategorySearch({ isSearchComplete }) {
         missing.length > 0
           ? missing
           : [
-              i18next.t("search.at_least_one_required") ||
+              t("search.at_least_one_required") ||
                 "Please fill at least one filter.",
             ]
       );
@@ -199,30 +162,23 @@ export default function CategorySearch({ isSearchComplete }) {
     // If everything is valid, proceed with the search and reset missing fields
     setMissingFields([]);
 
-    // Is search is complete return the results
-    if (isSearchComplete) {
-      if (categoryType === "vehicle") {
-        isSearchComplete({
-          category: selectedCat,
-          type: "vehicle",
-          vozidlo_kod: formState.vozidlo_kod || null,
-          vyrobce_name: formState.vyrobce?.label || null,
-          vyrobce: formState.vyrobce,
-          api: currentCategory.api || null,
-          filters: { ...formState },
-        });
-      } else {
-        isSearchComplete({
-          category: selectedCat,
-          type: "sortiment",
-          api: currentCategory.api || null,
-          page_category: currentCategory.page_category || null,
-          filters: { ...formState },
-        });
+    // Keep only the active fields from the submitted category.
+    const filters = {};
+    for (const field of visibleFields) {
+      if (field.type === "range-slider") {
+        filters[`${field.name}_min`] = formState[`${field.name}_min`] ?? field.minValue;
+        filters[`${field.name}_max`] = formState[`${field.name}_max`] ?? field.maxValue;
+      } else if (formState[field.name] !== undefined) {
+        filters[field.name] = formState[field.name];
       }
     }
 
-    console.table({ category: selectedCat, ...formState });
+    if (categoryType === "vehicle") {
+      const vozidlo_kod = filters.year?.vozidlo_kod ?? filters.model?.vozidlo_kod;
+      if (vozidlo_kod) isSearchComplete({ category: selectedCat, filters, vozidlo_kod });
+    } else {
+      isSearchComplete({ category: selectedCat, filters });
+    }
   };
 
   // Function to get the input class based on state
@@ -241,25 +197,29 @@ export default function CategorySearch({ isSearchComplete }) {
       {/* CATEGORY ICON BAR */}
       <div className="-mx-6 -mt-6 overflow-x-auto rounded-t-2xl border-b border-gray-100 scrollbar-thin scrollbar-thumb-gray-400/50 hover:scrollbar-thumb-gray-500/60">
         <div className="flex w-fit">
-          {categories.map(({ key, label, icon }) => (
-            <Tooltip key={key} label={label} position="bottom">
-              <Button
-                variant="ghost"
-                size="icon"
-                active={key === selectedCat}
-                className="border-r last:border-r-0 border-gray-300"
-                onClick={() => {
-                  setSelectedCat(key);
-                  setFormState({});
-                  setMissingFields([]);
-                  isSearchComplete(null);
-                }}
-                aria-label={label}
-              >
-                <CategoryIcon name={icon} />
-              </Button>
-            </Tooltip>
-          ))}
+          {categories.map(({ key, icon }) => {
+            const label = t(`category.${key}`);
+            return (
+              <Tooltip key={key} label={label} position="bottom">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  active={key === selectedCat}
+                  className="border-r last:border-r-0 border-gray-300"
+                  onClick={() => {
+                    setSelectedCat(key);
+                    setFormState({});
+                    setMissingFields([]);
+                    isSearchComplete(null, key);
+                  }}
+                  aria-label={label}
+                >
+                  <CategoryIcon name={icon} />
+                </Button>
+              </Tooltip>
+            );
+          })}
         </div>
       </div>
 
@@ -292,7 +252,7 @@ export default function CategorySearch({ isSearchComplete }) {
             dependsOn &&
             (formState[dependsOn] === undefined ||
               (dependsOnValue !== undefined &&
-                formState[dependsOn] !== dependsOnValue));
+                (formState[dependsOn]?.value ?? formState[dependsOn]) !== dependsOnValue));
 
           // Common properties for input types
           const commonProps = {
@@ -321,7 +281,6 @@ export default function CategorySearch({ isSearchComplete }) {
                   getDataAPI_params={getDataAPI_params}
                   formState={formState}
                   selectedCat={selectedCat}
-                  resetSignal={resetSignal}
                 />
               );
 
@@ -360,7 +319,7 @@ export default function CategorySearch({ isSearchComplete }) {
                     htmlFor={name}
                     className="text-sm font-medium text-gray-800"
                   >
-                    {i18next.t ? i18next.t(label) : label}
+                    {t(label)}
                     {!optional && <span className="text-red-600"> *</span>}
                   </label>
                   <input
@@ -368,7 +327,8 @@ export default function CategorySearch({ isSearchComplete }) {
                     id={name}
                     label={label}
                     onChange={handleChange(name)}
-                    placeholder={i18next.t(placeholder)}
+                    value={formState[name] ?? ""}
+                    placeholder={t(placeholder)}
                     disabled={isDisabled}
                     className={getInputClass(isDisabled, !!formState[name])}
                   />
@@ -383,14 +343,15 @@ export default function CategorySearch({ isSearchComplete }) {
                     htmlFor={name}
                     className="text-sm md:text-base font-medium text-gray-800"
                   >
-                    {i18next.t ? i18next.t(label) : label}
+                    {t(label)}
                     {!optional && <span className="text-red-600"> *</span>}
                   </label>
                   <input
                     type="text"
                     id={name}
                     onChange={handleChange(name)}
-                    placeholder={i18next.t(placeholder)}
+                    value={formState[name] ?? ""}
+                    placeholder={t(placeholder)}
                     className={`${getInputClass(
                       isDisabled,
                       !!formState[name]
@@ -403,23 +364,17 @@ export default function CategorySearch({ isSearchComplete }) {
 
         {/* REQUIRED FIELDS - text */}
         <p className="text-xs font-normal text-red-800 -mt-3">
-          {i18next.t
-            ? i18next.t("search.required_fields")
-            : "* Required fields"}
+          {t("search.required_fields")}
         </p>
 
         {/* MISSING FIELDS - text */}
         {missingFields.length > 0 && (
           <div className="bg-red-100 text-red-700 px-4 py-2 rounded-lg border border-red-300 font-bold text-sm md:text-base">
-            {i18next.t
-              ? i18next.t("search.required_fields_warning")
-              : "Please select all required fields (*) before searching..."}
+            {t("search.required_fields_warning")}
             <ul className="list-disc list-inside mt-1 font-normal">
               {missingFields.map((label, idx) => (
                 <li key={idx}>
-                  {i18next.t
-                    ? i18next.t("search.fill_required_text") + i18next.t(label)
-                    : label}
+                  {t("search.fill_required_text") + t(label)}
                 </li>
               ))}
             </ul>
@@ -432,13 +387,13 @@ export default function CategorySearch({ isSearchComplete }) {
             type="submit"
             className="w-full sm:w-36 bg-red-600 text-white hover:bg-red-700 focus:ring-2 focus:ring-red-600 rounded-xl"
           >
-            {i18next.t ? i18next.t("search.search") : "Search"}
+            {t("search.search")}
           </Button>
           <Button
             type="reset"
             className="w-full sm:w-36 border border-gray-300 rounded-xl hover:bg-gray-100 hover:text-black"
           >
-            {i18next.t ? i18next.t("search.reset") : "Reset"}
+            {t("search.reset")}
           </Button>
         </div>
       </form>

@@ -7,18 +7,20 @@ from django.db import DatabaseError, transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle, UserRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenViewBase
 
+from Accounts.models import AccountSignIn
 from GoldFrenAPI.Authentication.Account_Queries import users_for_group
 from GoldFrenAPI.Authentication.Auth_Permissions import (
-    CanAccessUser, CanAddUsers, CanViewUsers, IsInternalUser,
+    CanAccessUser, CanAddUsers, CanViewUsers, IsInternalUser, has_catalog_access,
 )
 from GoldFrenAPI.Authentication.Auth_Serializers import (
-    ChangePasswordSerializer, GroupBasedAccessTokenSerializer,
-    RegisterUserSerializer, UpdateUserSerializer, UserSerializer,
+    RECENT_SIGN_INS, ChangePasswordSerializer, GroupBasedAccessTokenSerializer, OwnProfileSerializer,
+    RegisterUserSerializer, UpdateUserSerializer, UserSerializer, dashboard_user,
 )
 from goldfren.database import CORE_DB
 
@@ -60,6 +62,46 @@ class Login_View(TokenViewBase):
         except DatabaseError as error:
             return account_database_error(error)
         return Response(serializer.validated_data, headers={"Cache-Control": "no-store"})
+
+
+@api_view(["GET"])
+@permission_classes([IsInternalUser])
+def get_dashboard_session(request):
+    """Verify the current dashboard session and return the account permissions."""
+    return Response(dashboard_user(request.user), headers={"Cache-Control": "no-store"})
+
+
+@api_view(["GET"])
+@permission_classes([IsInternalUser])
+def get_account_activity(request):
+    """Return only the signed-in account's profile dates and recent sign-ins."""
+    try:
+        sign_ins = list(AccountSignIn.objects.filter(user=request.user)
+                        .values("id", "signed_in_at")[:RECENT_SIGN_INS])
+    except DatabaseError as error:
+        return account_database_error(error)
+    return Response({
+        "member_since": request.user.date_joined,
+        "sign_ins": sign_ins,
+    }, headers={"Cache-Control": "no-store"})
+
+
+@api_view(["PATCH"])
+@permission_classes([IsInternalUser])
+@throttle_classes([AccountWriteThrottle])
+def update_own_profile(request):
+    """Update profile details for the authenticated catalog user."""
+    try:
+        with transaction.atomic(using=CORE_DB):
+            user = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk, is_active=True)
+            if not has_catalog_access(user):
+                raise PermissionDenied("An active internal account is required.")
+            serializer = OwnProfileSerializer(user, data=request.data, partial=True)
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+            return Response(dashboard_user(user), headers={"Cache-Control": "no-store"})
+    except DatabaseError as error:
+        return account_database_error(error)
 
 
 @api_view(["POST"])

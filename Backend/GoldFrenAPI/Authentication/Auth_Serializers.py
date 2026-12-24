@@ -11,8 +11,29 @@ from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
 from rest_framework_simplejwt.serializers import TokenObtainSerializer
 from rest_framework_simplejwt.tokens import AccessToken
 
+from Accounts.models import AccountSignIn
 from GoldFrenAPI.Authentication.Auth_Permissions import has_catalog_access
 from goldfren.database import CORE_DB
+
+RECENT_SIGN_INS = 5
+
+
+def dashboard_user(user):
+    """Return display details and current permissions for an internal account."""
+    return {
+        "id": user.pk,
+        "username": user.username,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "email": user.email,
+        "isAdmin": user.is_staff,
+        "isActive": user.is_active,
+        "isInternal": True,
+        "isSuperuser": user.is_superuser,
+        "canViewUsers": user.has_perm("Accounts.view_catalog_accounts"),
+        "canAddUsers": user.has_perm("Accounts.add_catalog_accounts"),
+        "canChangeUsers": user.has_perm("Accounts.change_catalog_accounts"),
+    }
 
 
 # Return the login response used by Internal and External clients.
@@ -50,23 +71,28 @@ class GroupBasedAccessTokenSerializer(TokenObtainSerializer):
             "expire_date": datetime.fromtimestamp(token["exp"], tz=timezone.utc),
         }
         if group == "Internal":
-            response["user"] = {
-                "id": user.pk,
-                "username": user.username,
-                "first_name": user.first_name,
-                "last_name": user.last_name,
-                "email": user.email,
-                "isAdmin": user.is_staff,
-                "isActive": user.is_active,
-                "isInternal": True,
-                "isSuperuser": user.is_superuser,
-                "canViewUsers": user.has_perm("Accounts.view_catalog_accounts"),
-                "canAddUsers": user.has_perm("Accounts.add_catalog_accounts"),
-                "canChangeUsers": user.has_perm("Accounts.change_catalog_accounts"),
-            }
-        user.last_login = django_timezone.now()
-        user.save(update_fields=["last_login"])
+            response["user"] = dashboard_user(user)
+            self.record_sign_in(user)
+        else:
+            user.last_login = django_timezone.now()
+            user.save(update_fields=["last_login"])
         return response
+
+    @staticmethod
+    def record_sign_in(user):
+        """Update the login timestamp and bound the history under the same account lock."""
+        with transaction.atomic(using=CORE_DB):
+            account = User.objects.select_for_update().filter(pk=user.pk).first()
+            if not has_catalog_access(account) or account.password != user.password:
+                raise AuthenticationFailed("No active account found with the given credentials")
+            account.last_login = django_timezone.now()
+            account.save(update_fields=["last_login"])
+
+            history = AccountSignIn.objects.filter(user=account)
+            history.create(user=account, signed_in_at=account.last_login)
+            oldest = list(history.values_list("pk", flat=True)[RECENT_SIGN_INS:])
+            if oldest:
+                history.filter(pk__in=oldest).delete()
 
 
 def check_password_rules(password, user, field):
@@ -150,6 +176,28 @@ class UserSerializer(serializers.ModelSerializer):
             "id", "username", "first_name", "last_name", "email", "is_staff",
             "groups", "is_valid", "date_joined", "last_login",
         )
+
+
+class OwnProfileSerializer(serializers.ModelSerializer):
+    """Validate the contact details an internal user can change on their own account."""
+
+    class Meta:
+        model = User
+        fields = ("first_name", "last_name", "email")
+
+    def validate(self, data):
+        unknown = set(self.initial_data) - set(self.fields)
+        if unknown:
+            raise serializers.ValidationError({field: "This field cannot be changed here." for field in sorted(unknown)})
+        if not data:
+            raise serializers.ValidationError("Supply at least one profile field.")
+        return data
+
+    def update(self, instance, validated_data):
+        for field, value in validated_data.items():
+            setattr(instance, field, value)
+        instance.save(update_fields=tuple(validated_data))
+        return instance
 
 
 class UpdateUserSerializer(serializers.ModelSerializer):

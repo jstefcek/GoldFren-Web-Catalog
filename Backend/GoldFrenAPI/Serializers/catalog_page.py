@@ -1,8 +1,12 @@
+import json
+
 from rest_framework import serializers
 
+from GoldFrenAPI.Authentication.Account_Queries import ACCOUNT_GRID_FIELDS
 from GoldFrenAPI.Repositories.catalog_page import ordering_fields
 from GoldFrenAPI.Repositories.discs import DISC_ORDERING, DISC_RANGES
 from GoldFrenAPI.Repositories.products import PRODUCT_RANGE_FILTERS
+from GoldFrenAPI.Repositories.vehicle_lists import ADMIN_VEHICLE_FIELDS
 
 
 class CatalogIDField(serializers.IntegerField):
@@ -23,6 +27,7 @@ class CatalogPageSerializer(serializers.Serializer):
 class ProductPageSerializer(CatalogPageSerializer):
     """Validate the filters supported by the requested product category."""
 
+    cislo_dilu = serializers.CharField(max_length=255, required=False)
     kategorie = CatalogIDField(required=False)
     pozice = serializers.CharField(max_length=255, required=False)
 
@@ -79,6 +84,46 @@ class VehiclePageSerializer(CatalogPageSerializer):
     rok_vyroby = serializers.CharField(max_length=32, required=False)
 
 
+class GridPageSerializer(CatalogPageSerializer):
+    """Validate grouped substring filters for a fixed set of fields."""
+
+    grid_filters = serializers.JSONField(default=list)
+
+    def get_fields(self):
+        fields = super().get_fields()
+        if "ordering" not in fields:
+            fields["ordering"] = serializers.ChoiceField(
+                choices=ordering_fields(self.context["grid_fields"]), default=self.context["default_ordering"],
+            )
+        return fields
+
+    def validate_grid_filters(self, filters):
+        """Limit the query to known grid fields and bounded literal search terms."""
+        if isinstance(filters, str):
+            try:
+                filters = json.loads(filters)
+            except ValueError as error:
+                raise serializers.ValidationError("Expected JSON column and term pairs.") from error
+        grid_fields = self.context.get("grid_fields", ())
+        if not isinstance(filters, list) or len(filters) > (len(grid_fields) + 1) * 5:
+            raise serializers.ValidationError("Too many column and term pairs.")
+        for pair in filters:
+            if (
+                not isinstance(pair, list) or len(pair) != 2
+                or not isinstance(pair[0], str) or pair[0] not in ("all", *grid_fields)
+                or not isinstance(pair[1], str) or not 1 <= len(pair[1].strip()) <= 255
+            ):
+                raise serializers.ValidationError("Invalid grid column or filter term.")
+        return [(column, term.strip()) for column, term in filters]
+
+
+class AdminVehiclePageSerializer(GridPageSerializer):
+    """Validate dashboard sorting and grouped substring filters."""
+
+    kategorie = CatalogIDField(required=True)
+    ordering = serializers.ChoiceField(choices=ordering_fields(ADMIN_VEHICLE_FIELDS), default="vyrobce")
+
+
 class ManufacturerPageSerializer(CatalogPageSerializer):
     """Validate manufacturer list parameters."""
 
@@ -96,11 +141,11 @@ class FitmentPageSerializer(CatalogPageSerializer):
     pozice = CatalogIDField(required=False)
 
 
-class UserPageSerializer(CatalogPageSerializer):
+class UserPageSerializer(GridPageSerializer):
     """Validate account search and sorting parameters."""
 
     ordering = serializers.ChoiceField(
-        choices=ordering_fields(("username", "last_name", "email", "date_joined", "last_login")),
+        choices=ordering_fields((*ACCOUNT_GRID_FIELDS, "email")),
         default="username",
     )
     group = serializers.CharField(max_length=150, required=False)

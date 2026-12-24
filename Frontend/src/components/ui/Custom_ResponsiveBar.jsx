@@ -16,7 +16,7 @@ export function Custom_ResponsiveBar({
   showLegend = true,
 }) {
   // Init translation hook
-  const { t } = useTranslation();
+  const { t } = useTranslation(["admin", "translation"]);
 
   // Translate axis texts
   const axisBottomLabel = axisBottomText ? t(axisBottomText) : "";

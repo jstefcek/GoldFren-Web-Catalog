@@ -48,7 +48,7 @@ def report_response(fetch, key, *, request=None, serializer_class=None):
     cache_key = key.format(**params)
 
     try:
-        # Keep the existing report cache keys and avoid fetching on a cache hit.
+        # Reuse the report until the cached period expires.
         report = cache.get(cache_key)
         if report is None:
             report = fetch(**params)
@@ -63,14 +63,14 @@ def report_response(fetch, key, *, request=None, serializer_class=None):
 @permission_classes([IsInternalUser])
 def get_home_page_metrics_view(request):
     """Return the metrics displayed on the main dashboard."""
-    return report_response(get_home_page_metrics, "home_page_metrics")
+    return report_response(get_home_page_metrics, "home_page_metrics_comparison")
 
 
 @api_view(["GET"])
 @permission_classes([IsInternalUser])
 def get_top_searched_manufacturers_view(request):
     """Return the most searched manufacturers for the dashboard."""
-    return report_response(get_top_searched_manufacturers, "top_searched_manufacturers")
+    return report_response(get_top_searched_manufacturers, "top_searched_manufacturers_comparison")
 
 
 @api_view(["GET"])
@@ -78,7 +78,7 @@ def get_top_searched_manufacturers_view(request):
 def get_sessions_manual_source_view(request):
     """Return sessions grouped by manual traffic source for the requested period."""
     return report_response(
-        get_sessions_manual_source, "sessions_manual_source_days_{days}",
+        get_sessions_manual_source, "website_sessions_manual_source_days_{days}",
         request=request, serializer_class=ReportPeriodSerializer,
     )
 
@@ -88,7 +88,7 @@ def get_sessions_manual_source_view(request):
 def get_language_sessions_view(request):
     """Return the most common session languages for the requested period."""
     return report_response(
-        get_language_sessions, "language_sessions_limit_{limit}_days_{days}",
+        get_language_sessions, "website_language_sessions_limit_{limit}_days_{days}",
         request=request, serializer_class=ReportLimitSerializer,
     )
 
@@ -98,7 +98,7 @@ def get_language_sessions_view(request):
 def get_top_view_pages_view(request):
     """Return the most viewed pages for the requested period."""
     return report_response(
-        get_top_view_pages, "top_view_pages_limit_{limit}_days_{days}",
+        get_top_view_pages, "website_top_view_pages_limit_{limit}_days_{days}",
         request=request, serializer_class=ReportLimitSerializer,
     )
 
@@ -108,7 +108,7 @@ def get_top_view_pages_view(request):
 def get_web_stats_summary_view(request):
     """Return the summary statistics for the requested period."""
     return report_response(
-        get_web_stats_summary, "web_stats_summary_days_{days}",
+        get_web_stats_summary, "website_web_stats_summary_comparison_days_{days}",
         request=request, serializer_class=ReportPeriodSerializer,
     )
 
@@ -118,7 +118,7 @@ def get_web_stats_summary_view(request):
 def get_traffic_over_time_view(request):
     """Return the traffic series for the requested period."""
     return report_response(
-        get_traffic_over_time, "traffic_over_time_days_{days}",
+        get_traffic_over_time, "website_traffic_over_time_days_{days}",
         request=request, serializer_class=ReportPeriodSerializer,
     )
 
@@ -128,7 +128,7 @@ def get_traffic_over_time_view(request):
 def get_engagment_quality_view(request):
     """Return the engagement quality metrics for the requested period."""
     return report_response(
-        get_engagment_quality, "engagment_quality_days_{days}",
+        get_engagment_quality, "website_engagment_quality_days_{days}",
         request=request, serializer_class=ReportPeriodSerializer,
     )
 
@@ -138,6 +138,6 @@ def get_engagment_quality_view(request):
 def get_device_engagment_view(request):
     """Return engagement grouped by device for the requested period."""
     return report_response(
-        get_device_engagment, "device_engagment_days_{days}",
+        get_device_engagment, "website_device_engagment_days_{days}",
         request=request, serializer_class=ReportPeriodSerializer,
     )

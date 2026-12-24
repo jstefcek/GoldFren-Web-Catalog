@@ -1,24 +1,19 @@
-export default function ConfirmDialog({ title, message, onConfirm, onCancel }) {
+import { Button } from "./shadcn/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./shadcn/dialog";
+
+export default function ConfirmDialog({
+  title, message, onConfirm, onCancel, disabled = false, confirmLabel = "Potvrdit", cancelLabel = "Zrušit",
+}) {
   return (
-    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center">
-      <div className="bg-white rounded-xl shadow-lg p-6 max-w-sm w-full border border-gray-200">
-        <h2 className="text-lg font-semibold text-gray-800 mb-2">{title}</h2>
-        <p className="text-sm text-gray-600 mb-6">{message}</p>
-        <div className="flex justify-end gap-2">
-          <button
-            onClick={onCancel}
-            className="px-4 py-2 text-sm rounded-md border border-gray-300 text-gray-700 hover:bg-gray-100 cursor-pointer"
-          >
-            Zrušit
-          </button>
-          <button
-            onClick={onConfirm}
-            className="px-4 py-2 text-sm rounded-md bg-red-600 text-white hover:bg-red-700 cursor-pointer"
-          >
-            Potvrdit
-          </button>
+    <Dialog open onOpenChange={(open) => { if (!open && !disabled) onCancel(); }}>
+      <DialogContent layer="z-[70]" onPointerDownOutside={(event) => event.preventDefault()}>
+        <DialogTitle className="text-lg font-semibold text-gray-950">{title}</DialogTitle>
+        <DialogDescription className="mt-2 text-sm text-gray-600">{message}</DialogDescription>
+        <div className="mt-6 flex flex-wrap justify-end gap-2">
+          <Button variant="outline" disabled={disabled} onClick={onCancel}>{cancelLabel}</Button>
+          <Button disabled={disabled} onClick={onConfirm}>{confirmLabel}</Button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

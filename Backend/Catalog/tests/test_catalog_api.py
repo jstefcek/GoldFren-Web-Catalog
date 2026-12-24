@@ -1,4 +1,5 @@
 import re
+from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,6 +13,9 @@ from django.urls import resolve
 from PIL import Image
 from rest_framework.test import APIClient
 
+from GoldFrenAPI.Services.GA4_Service import (
+    get_home_page_metrics, get_top_searched_manufacturers, get_web_stats_summary,
+)
 from GoldFrenAPI.Services.Image_Service import InvalidUpload, save_image_file
 from GoldFrenAPI.urls import urlpatterns as legacy_api_patterns
 
@@ -118,6 +122,118 @@ class CatalogPermissionTests(SimpleTestCase):
         self.assertEqual(self.client.get(path, {"limit": 5}).json(), {"rows": []})
         self.assertEqual(self.client.get(path, {"limit": 5}).json(), {"rows": []})
         report.assert_called_once_with(days=30, limit=5)
+
+
+class DashboardAnalyticsTests(SimpleTestCase):
+    """Cover dashboard period boundaries and comparisons outside the previous top ten."""
+
+    @staticmethod
+    def report(rows, thresholded=False):
+        return SimpleNamespace(
+            metadata=SimpleNamespace(subject_to_thresholding=thresholded),
+            rows=[
+                SimpleNamespace(
+                    dimension_values=[SimpleNamespace(value=name)],
+                    metric_values=[SimpleNamespace(value=str(value))],
+                )
+                for name, value in rows
+            ],
+        )
+
+    @patch("GoldFrenAPI.Services.GA4_Service.datetime")
+    @patch("GoldFrenAPI.Services.GA4_Service.connect")
+    def test_dashboard_compares_calendar_periods_across_a_year_boundary(self, connect, clock):
+        clock.now.return_value = datetime(2026, 1, 1, 10, tzinfo=timezone.utc)
+        client = Mock()
+        connect.return_value = (client, "1234", "UTC")
+        client.batch_run_reports.return_value.reports = [
+            self.report([("today", 9), ("yesterday", 7), ("day_before", 11)]),
+            self.report([("this_month", 9), ("last_month", 125), ("earlier_month", 93)]),
+            self.report([("Czechia", 60), ("Germany", 40), ("Austria", 21)]),
+            self.report([("Germany", 45), ("Czechia", 50)], thresholded=True),
+        ]
+
+        data = get_home_page_metrics()
+        self.assertEqual(data["periods"]["day_before"], ("2025-12-30", "2025-12-30"))
+        self.assertEqual(data["periods"]["earlier_month"], ("2025-11-01", "2025-11-30"))
+        self.assertEqual(data["last_month"], 125)
+        self.assertEqual(data["earlier_month"], 93)
+        self.assertEqual(data["country_periods"], {
+            "current": ("2025-12-03", "2026-01-01"), "previous": ("2025-11-03", "2025-12-02"),
+        })
+        self.assertEqual(data["countries"], [
+            {"country": "Czechia", "activeUsers": 60, "previousActiveUsers": 50},
+            {"country": "Germany", "activeUsers": 40, "previousActiveUsers": 45},
+            {"country": "Austria", "activeUsers": 21, "previousActiveUsers": None},
+        ])
+
+    @patch("GoldFrenAPI.Services.GA4_Service.datetime")
+    @patch("GoldFrenAPI.Services.GA4_Service.connect")
+    def test_manufacturer_comparison_reads_the_same_brands_without_the_ranking_limit(self, connect, clock):
+        clock.now.return_value = datetime(2026, 1, 1, 10, tzinfo=timezone.utc)
+        client = Mock()
+        connect.return_value = (client, "1234", "UTC")
+        client.run_report.side_effect = [
+            self.report([("Honda", 18), ("KTM", 9)]),
+            self.report([("Honda", 6)]),
+        ]
+
+        data = get_top_searched_manufacturers(limit=2)
+        current, previous = [call.args[0] for call in client.run_report.call_args_list]
+        self.assertEqual(current.limit, 2)
+        self.assertEqual(previous.limit, 0)
+        search, brands = previous.dimension_filter.and_group.expressions
+        self.assertEqual(search.filter.string_filter.value, "vehicle_search")
+        self.assertEqual(list(brands.filter.in_list_filter.values), ["Honda", "KTM"])
+        self.assertEqual(data["manufacturers"], {"Honda": 18, "KTM": 9})
+        self.assertEqual(data["previous_manufacturers"], {"Honda": 6, "KTM": 0})
+
+
+class WebsiteSummaryTests(SimpleTestCase):
+    """Verify that the website report compares adjacent, equally sized GA4 periods."""
+
+    @patch("GoldFrenAPI.Services.GA4_Service.datetime")
+    @patch("GoldFrenAPI.Services.GA4_Service.connect")
+    def test_summary_reads_named_periods_and_keeps_current_totals(self, connect, clock):
+        clock.now.return_value = datetime(2026, 12, 24, 10, tzinfo=timezone.utc)
+        client = Mock()
+        connect.return_value = (client, "1234", "UTC")
+        client.run_report.return_value.rows = [
+            SimpleNamespace(
+                dimension_values=[SimpleNamespace(value=name)],
+                metric_values=[SimpleNamespace(value=value) for value in fields],
+            )
+            for name, fields in [
+                ("previous", ["5", "10", "20", "0.68", "7.5", "4"]),
+                ("current", ["9", "8", "20", "0.7", "6.25", "0"]),
+            ]
+        ]
+        summary = get_web_stats_summary(7)
+        ranges = client.run_report.call_args.args[0].date_ranges
+        self.assertEqual([(period.name, period.start_date, period.end_date) for period in ranges], [
+            ("current", "2026-12-18", "2026-12-24"),
+            ("previous", "2026-12-11", "2026-12-17"),
+        ])
+        self.assertEqual(summary["activeUsers"], 9)
+        self.assertEqual(summary["engagementRate"], 70)
+        self.assertEqual(summary["averageSessionDuration"], 6.25)
+        self.assertEqual(summary["previous"]["sessions"], 10)
+        self.assertEqual(summary["previous"]["engagementRate"], 68)
+
+    @patch("GoldFrenAPI.Services.GA4_Service.datetime")
+    @patch("GoldFrenAPI.Services.GA4_Service.connect")
+    def test_today_excludes_yesterday_and_handles_missing_history(self, connect, clock):
+        clock.now.return_value = datetime(2026, 12, 24, 10, tzinfo=timezone.utc)
+        client = Mock()
+        connect.return_value = (client, "1234", "UTC")
+        client.run_report.return_value.rows = []
+
+        summary = get_web_stats_summary(1)
+        current, previous = client.run_report.call_args.args[0].date_ranges
+        self.assertEqual((current.start_date, current.end_date), ("2026-12-24", "2026-12-24"))
+        self.assertEqual((previous.start_date, previous.end_date), ("2026-12-23", "2026-12-23"))
+        self.assertEqual(summary["activeUsers"], 0)
+        self.assertIsNone(summary["previous"])
 
 
 class CatalogUploadTests(SimpleTestCase):

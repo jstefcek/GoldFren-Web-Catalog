@@ -1,625 +1,256 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
-import {
-  Menu,
-  X,
-  ChevronDown,
-  ChevronUp,
-  User,
-  LogOut,
-  MonitorCog,
-  Globe,
-} from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, ChevronDown, LogIn, LogOut, Menu, MonitorCog, UserRound, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import LanguageSelector from "../components/OtherComponents/LanguageSelector";
+import { Button } from "../components/ui/shadcn/button";
+import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "../components/ui/shadcn/dialog";
+import { DropdownMenuItem } from "../components/ui/shadcn/dropdown-menu";
+import { supportedLanguages } from "../localization/supportedLanguages";
 import { useAuth } from "../services/authContext";
-import { useMenuItemsConfig } from "./HeaderConfig/menuItemsConfig";
+import { cn } from "../utils/cn";
+import { HeaderDropdown } from "./HeaderConfig/HeaderDropdown";
+import { contactLink, homeLink, newsLink, productLinks, sortimentLink } from "./HeaderConfig/menuItemsConfig";
 
-function Header() {
-  // State management for various menu states
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [mobileSortimentOpen, setMobileSortimentOpen] = useState(false);
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const [langMenuOpen, setLangMenuOpen] = useState(false);
-  const [sortimentMenuOpen, setSortimentMenuOpen] = useState(false);
-  const [sortimentClicked, setSortimentClicked] = useState(false);
-  const [langClicked, setLangClicked] = useState(false);
-  const [userClicked, setUserClicked] = useState(false);
+const navLinkClass = "flex min-h-10 items-center rounded-lg px-3 text-sm font-medium text-gray-700 outline-none transition-colors hover:bg-red-50 hover:text-red-800 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-red-600 aria-[current=page]:bg-red-50 aria-[current=page]:text-red-800";
+const openTriggerClass = "data-[state=open]:bg-red-50 data-[state=open]:text-red-800";
 
-  // Auth context to get user info and logout function
-  const { userInfo, logout } = useAuth();
-  const { t, i18n } = useTranslation();
-  const location = useLocation();
-  const navigate = useNavigate();
+function ProductNavigation({ mobile = false, onNavigate }) {
+  const { t } = useTranslation();
 
-  // Refs for menu elements to handle click outside events
-  const userMenuRef = useRef(null);
-  const langMenuRef = useRef(null);
-  const sortimentMenuRef = useRef(null);
-  const mobileMenuRef = useRef(null);
+  return productLinks.map(({ label, path, icon }) => {
+    const link = (
+      <NavLink
+        to={path}
+        onClick={onNavigate}
+        className={cn(mobile ? navLinkClass : "min-h-10 px-2.5 aria-[current=page]:bg-red-50 aria-[current=page]:text-red-800", "gap-3")}
+      >
+        <img src={`/icons/${icon}.svg`} alt="" className="size-5 shrink-0 object-contain" />
+        {t(label)}
+      </NavLink>
+    );
+    return mobile ? <li key={path}>{link}</li> : <DropdownMenuItem key={path} asChild>{link}</DropdownMenuItem>;
+  });
+}
 
-  // Refs for timeouts to handle menu close delays
-  const sortimentCloseTimeout = useRef();
-  const langCloseTimeout = useRef();
-  const userCloseTimeout = useRef();
-
-  // Configuration for menu items
-  const menuItemsConfig = useMenuItemsConfig();
-
-  // Effect to close mobile menu on window resize
-  useEffect(() => {
-    const handleResize = () => {
-      if (window.innerWidth >= 1024) {
-        setMobileMenuOpen(false);
-      }
-    };
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, []);
-
-  // Effect to close mobile menu when navigating to a new route
-  useEffect(() => {
-    setMobileMenuOpen(false);
-    setMobileSortimentOpen(false);
-    setSortimentMenuOpen(false);
-  }, [location.pathname]);
-
-  // Effect to handle clicks outside of the menus
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (userMenuRef.current && !userMenuRef.current.contains(e.target)) {
-        setUserMenuOpen(false);
-        setUserClicked(false);
-      }
-      if (langMenuRef.current && !langMenuRef.current.contains(e.target)) {
-        setLangMenuOpen(false);
-        setLangClicked(false);
-      }
-      if (
-        sortimentMenuRef.current &&
-        !sortimentMenuRef.current.contains(e.target)
-      ) {
-        setSortimentMenuOpen(false);
-        setSortimentClicked(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  // Cleanup timeouts on component unmount
-  useEffect(() => {
-    return () => {
-      clearTimeout(sortimentCloseTimeout.current);
-      clearTimeout(langCloseTimeout.current);
-      clearTimeout(userCloseTimeout.current);
-    };
-  }, []);
-
-  const handleSortimentMouseEnter = () => {
-    clearTimeout(sortimentCloseTimeout.current);
-    if (!sortimentClicked) setSortimentMenuOpen(true);
-  };
-
-  const handleSortimentMouseLeave = () => {
-    sortimentCloseTimeout.current = setTimeout(() => {
-      if (!sortimentClicked) setSortimentMenuOpen(false);
-    }, 200);
-  };
-
-  const handleLangMouseEnter = () => {
-    clearTimeout(langCloseTimeout.current);
-    if (!langClicked) setLangMenuOpen(true);
-  };
-
-  const handleLangMouseLeave = () => {
-    langCloseTimeout.current = setTimeout(() => {
-      if (!langClicked) setLangMenuOpen(false);
-    }, 200);
-  };
-
-  const handleUserMouseEnter = () => {
-    clearTimeout(userCloseTimeout.current);
-    if (!userClicked) setUserMenuOpen(true);
-  };
-
-  const handleUserMouseLeave = () => {
-    userCloseTimeout.current = setTimeout(() => {
-      if (!userClicked) setUserMenuOpen(false);
-    }, 200);
-  };
-
-  // Function to handle language change
-  const handleLanguageChange = useCallback(
-    (lng) => {
-      i18n.changeLanguage(lng);
-      setLangMenuOpen(false);
-      setLangClicked(false);
-      setMobileMenuOpen(false);
-    },
-    [i18n]
+function DesktopNavigation({ catalogActive, menus }) {
+  const { t } = useTranslation();
+  return (
+    <nav aria-label={t("header.navigation")} className="hidden items-center gap-0.5 rounded-xl border border-gray-200 bg-gray-50 p-1 lg:flex">
+      <NavLink to={homeLink.path} end className={navLinkClass}>{t(homeLink.label)}</NavLink>
+      <NavLink to={newsLink.path} className={navLinkClass}>{t(newsLink.label)}</NavLink>
+      <HeaderDropdown
+        id="products"
+        menus={menus}
+        trigger={
+          <Button
+            variant="ghost"
+            className={cn("min-h-10 px-3 text-gray-700 [&_svg]:size-3.5", openTriggerClass, catalogActive && "bg-red-50 text-red-800")}
+          >
+            {t(sortimentLink.label)}
+            <ChevronDown aria-hidden="true" />
+          </Button>
+        }
+        align="start"
+        sideOffset={10}
+        className="w-56 rounded-xl p-1.5"
+      >
+        <DropdownMenuItem asChild className="mb-1 min-h-10 px-2.5 font-semibold">
+          <NavLink to={sortimentLink.path} end>{t("catalog.overview")}</NavLink>
+        </DropdownMenuItem>
+        <ProductNavigation />
+      </HeaderDropdown>
+      <NavLink to={contactLink.path} className={navLinkClass}>{t(contactLink.label)}</NavLink>
+    </nav>
   );
+}
 
-  // Function to handle logout
-  const handleLogout = () => {
-    sessionStorage.clear();
-    logout();
-    setUserMenuOpen(false);
-    setUserClicked(false);
-    setMobileMenuOpen(false);
-    navigate("/");
-  };
-
-  // Function to check if the current route matches the given path
-  const isActiveRoute = (path) => {
-    if (path === "/") return location.pathname === "/";
-    return location.pathname.startsWith(path);
-  };
-
-  // Function to check if any submenu item is active
-  const hasActiveSubmenuItem = (submenu) => {
-    return submenu.some((item) => isActiveRoute(item.path));
-  };
-
-  const languages = [
-    { code: "cs", name: "Česky", flagIcon: "/icons/czech.svg" },
-    { code: "en", name: "English", flagIcon: "/icons/english.svg" },
-    { code: "de", name: "Deutsch", flagIcon: "/icons/german.svg" },
-  ];
-
-  const currentLanguageInfo =
-    languages.find((lang) => lang.code === i18n.language) || languages[0];
+function DesktopLanguageMenu({ menus }) {
+  const { t, i18n } = useTranslation();
+  const current = supportedLanguages.find(({ code }) => code === i18n.resolvedLanguage) ?? supportedLanguages[0];
 
   return (
-    <header className="bg-white shadow-md sticky top-0 z-50 border-b border-gray-100">
-      <div className="container mx-auto px-4">
-        <div className="flex items-center justify-between h-16">
-          <div className="flex-shrink-0">
-            <Link to="/" className="flex items-center">
-              <img
-                src="/logo/goldfren-logo.svg"
-                alt="GoldFren Logo"
-                className="h-8 w-auto"
-              />
-            </Link>
-          </div>
+    <HeaderDropdown
+      id="language"
+      menus={menus}
+      trigger={
+        <Button
+          variant="ghost"
+          aria-label={`${t("header.language")}: ${current.name}`}
+          className={cn("hidden px-2.5 text-gray-700 lg:inline-flex", openTriggerClass)}
+        >
+          <img src={current.flagIcon} alt="" className="size-5 rounded-sm object-contain" />
+          <span className="hidden xl:inline">{current.name}</span>
+          <ChevronDown aria-hidden="true" className="text-gray-500" />
+        </Button>
+      }
+      align="end"
+      className="rounded-xl p-1.5"
+    >
+      {supportedLanguages.map(({ code, name, flagIcon }) => (
+        <DropdownMenuItem key={code} lang={code} onSelect={() => i18n.changeLanguage(code)} className="min-h-10 gap-2.5">
+          <img src={flagIcon} alt="" className="size-5 rounded-sm object-contain" />
+          <span className="flex-1">{name}</span>
+          {current.code === code && (
+            <>
+              <Check aria-hidden="true" className="size-4 text-red-700" />
+              <span className="sr-only">({t("header.current_language")})</span>
+            </>
+          )}
+        </DropdownMenuItem>
+      ))}
+    </HeaderDropdown>
+  );
+}
 
-          <nav className="hidden lg:flex items-center justify-center flex-1">
-            <ul className="flex space-x-2">
-              {menuItemsConfig.map((item) =>
-                item.submenu ? (
-                  <li
-                    key={item.name}
-                    className="relative"
-                    ref={sortimentMenuRef}
-                    onMouseEnter={handleSortimentMouseEnter}
-                    onMouseLeave={handleSortimentMouseLeave}
-                  >
-                    <button
-                      onClick={() => {
-                        const next = !sortimentMenuOpen;
-                        setSortimentMenuOpen(next);
-                        setSortimentClicked(next);
-                      }}
-                      className={`flex items-center px-4 py-2 rounded-lg font-normal transition cursor-pointer ${
-                        hasActiveSubmenuItem(item.submenu)
-                          ? "bg-red-50 text-red-700"
-                          : "text-gray-700 hover:text-red-600 hover:bg-red-50"
-                      }`}
-                    >
-                      {item.name}
-                      <ChevronDown
-                        className={`h-4 w-4 ml-2 ${
-                          sortimentMenuOpen ? "rotate-180" : ""
-                        }`}
-                      />
-                    </button>
-                    {sortimentMenuOpen && (
-                      <div className="absolute left-0 mt-2 w-56 rounded-xl shadow-lg bg-white ring-1 ring-black ring-opacity-5 z-20 border border-gray-100">
-                        <ul className="py-2">
-                          {item.submenu.map((subitem) => (
-                            <li key={subitem.name}>
-                              <Link
-                                to={subitem.path}
-                                onClick={() => {
-                                  setSortimentMenuOpen(false);
-                                  setSortimentClicked(false);
-                                }}
-                                className={`block px-4 py-3 text-sm font-normal transition ${
-                                  isActiveRoute(subitem.path)
-                                    ? "bg-red-50 text-red-700"
-                                    : "text-gray-700 hover:bg-red-50 hover:text-red-600"
-                                }`}
-                              >
-                                {subitem.name}
-                              </Link>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </li>
-                ) : (
-                  <li key={item.name}>
-                    <Link
-                      to={item.path}
-                      className={`flex items-center px-4 py-2 rounded-lg font-normal transition ${
-                        isActiveRoute(item.path)
-                          ? "bg-red-50 text-red-700"
-                          : "text-gray-700 hover:text-red-600 hover:bg-red-50"
-                      }`}
-                    >
-                      {item.name}
-                    </Link>
-                  </li>
-                )
-              )}
-            </ul>
-          </nav>
+function AccountMenu({ user, onLogout, menus }) {
+  const { t, i18n } = useTranslation();
+  const name = user.fullName.trim() || user.username;
+  const initials = name.split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0] ?? "").join("").toLocaleUpperCase(i18n.resolvedLanguage);
 
-          {/* Language menu section */}
-          <div className="flex items-center space-x-3">
-            <div
-              className="relative hidden lg:block"
-              ref={langMenuRef}
-              onMouseEnter={handleLangMouseEnter}
-              onMouseLeave={handleLangMouseLeave}
-            >
-              <button
-                onClick={() => {
-                  const next = !langMenuOpen;
-                  setLangMenuOpen(next);
-                  setLangClicked(next);
-                }}
-                className="flex items-center text-gray-700 hover:text-red-600 hover:bg-red-50 px-3 py-2 rounded-lg transition cursor-pointer font-normal"
-              >
-                <img
-                  src={currentLanguageInfo.flagIcon}
-                  alt={currentLanguageInfo.code}
-                  className="h-5 w-5 mr-2 rounded-sm"
-                />
-                <span className="hidden md:inline">
-                  {currentLanguageInfo.name}
-                </span>
-                <ChevronDown
-                  className={`h-4 w-4 ml-1 ${langMenuOpen ? "rotate-180" : ""}`}
-                />
-              </button>
-              {langMenuOpen && (
-                <div className="absolute right-0 mt-2 min-w-[10rem] max-w-[12rem] rounded-xl shadow-lg bg-white ring-1 ring-black ring-opacity-5 z-20 border border-gray-100">
-                  <ul className="py-2">
-                    {languages.map((lang) => (
-                      <li key={lang.code}>
-                        <button
-                          onClick={() => handleLanguageChange(lang.code)}
-                          className={`w-full text-left px-4 py-2 flex items-center gap-4 font-bold transition cursor-pointer ${
-                            i18n.language === lang.code
-                              ? "bg-red-50 text-red-700"
-                              : "text-gray-700 hover:bg-red-50 hover:text-red-600 font-normal"
-                          }`}
-                        >
-                          <img
-                            src={lang.flagIcon}
-                            alt={lang.code}
-                            className="h-5 w-5 font-bold"
-                          />
-                          {lang.name}
-                          {i18n.language === lang.code && (
-                            <span className="ml-auto font-bold text-red-600">
-                              ✓
-                            </span>
-                          )}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-
-            {/* User info dropdown menu if logged in */}
-            {userInfo && (
-              <div
-                className="relative"
-                ref={userMenuRef}
-                onMouseEnter={handleUserMouseEnter}
-                onMouseLeave={handleUserMouseLeave}
-              >
-                <button
-                  onClick={() => {
-                    const next = !userMenuOpen;
-                    setUserMenuOpen(next);
-                    setUserClicked(next);
-                  }}
-                  className="bg-white hover:bg-red-50 border-2 border-red-600 text-red-600 px-3 py-2 rounded-lg flex items-center font-medium transition cursor-pointer"
-                >
-                  <User className="h-5 w-5 mr-2" />
-                  <span className="hidden md:inline">
-                    {userInfo.displayName}
-                  </span>
-                  <ChevronDown
-                    className={`h-4 w-4 ml-1 ${
-                      userMenuOpen ? "rotate-180" : ""
-                    }`}
-                  />
-                </button>
-                {userMenuOpen && (
-                  <div className="absolute right-0 mt-2 min-w-[12rem] max-w-[14rem] rounded-xl shadow-lg bg-white ring-1 ring-black ring-opacity-5 z-20 border border-gray-100">
-                    <ul className="py-1">
-                      <li className="px-4 pt-2 font-bold text-xl text-gray-800">
-                        {userInfo.fullName}
-                      </li>
-                      {userInfo.isAdmin ? (
-                        <li className="px-4 pb-2 text-xs font-bold text-yellow-700">
-                          {t("header.admin_role")}
-                        </li>
-                      ) : (
-                        <li className="px-4 pb-2 text-xs font-bold text-sky-700">
-                          {t("header.basic_role")}
-                        </li>
-                      )}
-                      <li>
-                        <Link
-                          to="/admin/dashboard"
-                          onClick={() => {
-                            setUserMenuOpen(false);
-                            setUserClicked(false);
-                          }}
-                          className={`block px-4 py-2 text-sm flex items-center transition border-t border-gray-100 ${
-                            isActiveRoute("/admin")
-                              ? "bg-red-50 text-red-700"
-                              : "text-gray-700 hover:bg-red-50 hover:text-red-600"
-                          }`}
-                        >
-                          <MonitorCog className="h-4 w-4 mr-2" />{" "}
-                          {t("header.admin_page")}
-                        </Link>
-                      </li>
-                      <li>
-                        <Link
-                          to="/account"
-                          onClick={() => {
-                            setUserMenuOpen(false);
-                            setUserClicked(false);
-                          }}
-                          className={`block px-4 py-2 text-sm flex items-center transition ${
-                            isActiveRoute("/account")
-                              ? "bg-red-50 text-red-700"
-                              : "text-gray-700 hover:bg-red-50 hover:text-red-600"
-                          }`}
-                        >
-                          <User className="h-4 w-4 mr-2" />{" "}
-                          {t("header.my_account")}
-                        </Link>
-                      </li>
-                      <li className="border-t border-gray-100">
-                        <button
-                          onClick={handleLogout}
-                          className="w-full text-left px-4 py-2 text-sm text-red-600 flex items-center hover:bg-red-50 transition cursor-pointer"
-                        >
-                          <LogOut className="h-4 w-4 mr-2" />{" "}
-                          {t("header.logout")}
-                        </button>
-                      </li>
-                    </ul>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {!userInfo && (
-              <Link
-                to="/login"
-                className="bg-red-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-red-700 transition"
-              >
-                {t("login")}
-              </Link>
-            )}
-
-            <button
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="lg:hidden p-2 rounded-lg hover:bg-red-50 transition"
-              aria-label="Mobile Menu"
-            >
-              {mobileMenuOpen ? (
-                <X className="h-6 w-6" />
-              ) : (
-                <Menu className="h-6 w-6" />
-              )}
-            </button>
-          </div>
+  return (
+    <HeaderDropdown
+      id="account"
+      menus={menus}
+      trigger={
+        <Button
+          variant="outline"
+          aria-label={`${t("header.my_account")}: ${name}`}
+          className={cn("h-11 max-w-48 gap-2 px-1.5 sm:pr-2.5 data-[state=open]:border-red-200", openTriggerClass)}
+        >
+          <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-md bg-red-700 text-xs font-semibold text-white">
+            {initials || <UserRound />}
+          </span>
+          <span className="hidden min-w-0 truncate sm:block">{user.displayName}</span>
+          <ChevronDown aria-hidden="true" className="hidden text-gray-500 sm:block" />
+        </Button>
+      }
+      align="end"
+      sideOffset={9}
+      collisionPadding={12}
+      className="w-64 max-w-[calc(100vw-1.5rem)] rounded-xl p-1.5 shadow-xl"
+    >
+      <div className="mb-1 flex items-start gap-3 rounded-lg bg-gray-50 p-3">
+        <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-lg bg-red-100 text-sm font-semibold text-red-800">
+          {initials || <UserRound className="size-4" />}
+        </span>
+        <div className="min-w-0">
+          <p className="wrap-anywhere text-sm font-semibold text-gray-950">{name}</p>
+          <p className="mt-0.5 text-xs font-medium text-gray-600">{t(user.isAdmin ? "header.admin_role" : "header.basic_role")}</p>
         </div>
+      </div>
+      <DropdownMenuItem asChild className="min-h-11 gap-2.5 px-2.5">
+        <Link to="/admin/dashboard"><MonitorCog aria-hidden="true" className="size-4 shrink-0 text-gray-600" />{t("header.admin_page")}</Link>
+      </DropdownMenuItem>
+      <DropdownMenuItem asChild className="min-h-11 gap-2.5 px-2.5">
+        <Link to="/admin/account"><UserRound aria-hidden="true" className="size-4 shrink-0 text-gray-600" />{t("header.my_account")}</Link>
+      </DropdownMenuItem>
+      <div role="separator" className="my-1 border-t border-gray-200" />
+      <DropdownMenuItem onSelect={onLogout} className="min-h-11 gap-2.5 px-2.5 font-medium text-red-700">
+        <LogOut aria-hidden="true" className="size-4 shrink-0" />{t("header.logout")}
+      </DropdownMenuItem>
+    </HeaderDropdown>
+  );
+}
 
-        {/* Mobile menu fullscreen overlay */}
-        {mobileMenuOpen && (
-          <div
-            className="lg:hidden fixed inset-0 z-50 bg-white"
-            ref={mobileMenuRef}
-          >
-            <div className="flex flex-col h-full">
-              {/* Header with close button */}
-              <div className="flex items-center justify-between p-4 border-b border-gray-200">
-                <Link to="/" className="flex items-center">
-                  <img
-                    src="/logo/goldfren-logo.svg"
-                    alt="GoldFren Logo"
-                    className="h-8 w-auto"
-                  />
-                </Link>
-                <button
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="p-2 rounded-lg hover:bg-red-50 transition"
-                >
-                  <X className="h-6 w-6" />
-                </button>
-              </div>
+function MobileNavigation({ catalogActive }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
 
-              {/* Menu content */}
-              <div className="flex-1 overflow-y-auto p-4">
-                <div className="space-y-2">
-                  {menuItemsConfig.map((item) =>
-                    item.submenu ? (
-                      <div key={item.name}>
-                        <button
-                          onClick={() =>
-                            setMobileSortimentOpen(!mobileSortimentOpen)
-                          }
-                          className={`w-full flex items-center justify-between px-4 py-3 rounded-lg font-medium transition ${
-                            hasActiveSubmenuItem(item.submenu)
-                              ? "bg-red-50 text-red-700"
-                              : "text-gray-700 hover:text-red-600 hover:bg-red-50"
-                          }`}
-                        >
-                          {item.name}
-                          {mobileSortimentOpen ? (
-                            <ChevronUp className="h-5 w-5" />
-                          ) : (
-                            <ChevronDown className="h-5 w-5" />
-                          )}
-                        </button>
-                        {mobileSortimentOpen && (
-                          <div className="ml-4 mt-2 space-y-1">
-                            {item.submenu.map((subitem) => (
-                              <Link
-                                key={subitem.name}
-                                to={subitem.path}
-                                onClick={() => setMobileMenuOpen(false)}
-                                className={`block px-4 py-3 rounded-lg font-medium transition ${
-                                  isActiveRoute(subitem.path)
-                                    ? "bg-red-50 text-red-700"
-                                    : "text-gray-600 hover:text-red-600 hover:bg-red-50"
-                                }`}
-                              >
-                                {subitem.name}
-                              </Link>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <Link
-                        key={item.name}
-                        to={item.path}
-                        onClick={() => setMobileMenuOpen(false)}
-                        className={`block px-4 py-3 rounded-lg font-medium transition ${
-                          isActiveRoute(item.path)
-                            ? "bg-red-50 text-red-700"
-                            : "text-gray-700 hover:text-red-600 hover:bg-red-50"
-                        }`}
-                      >
-                        {item.name}
-                      </Link>
-                    )
-                  )}
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 64rem)");
+    const closeOnDesktop = (event) => { if (event.matches) setOpen(false); };
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, []);
 
-                  {/* Mobile language menu */}
-                  <div className="pt-6 border-t border-gray-200">
-                    <div className="flex items-center mb-3 px-4">
-                      <Globe className="h-5 w-5 mr-2 text-gray-500" />
-                      <span className="font-medium text-gray-700">
-                        {t("header.language")}
-                      </span>
-                    </div>
-                    <div className="space-y-1">
-                      {languages.map((lang) => (
-                        <button
-                          key={lang.code}
-                          onClick={() => handleLanguageChange(lang.code)}
-                          className={`w-full flex items-center px-4 py-3 rounded-lg transition ${
-                            i18n.language === lang.code
-                              ? "bg-red-50 text-red-700"
-                              : "text-gray-600 hover:bg-red-50 hover:text-red-600"
-                          }`}
-                        >
-                          <img
-                            src={lang.flagIcon}
-                            alt={lang.code}
-                            className="h-5 w-5 mr-3"
-                          />
-                          {lang.name}
-                          {i18n.language === lang.code && (
-                            <span className="ml-auto text-red-600">✓</span>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="ghost" size="icon" className="size-11 text-gray-800 [&_svg]:size-5 lg:hidden" aria-label={t("header.open_navigation")}>
+          <Menu aria-hidden="true" className="size-5" />
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        layer="z-[70]"
+        aria-describedby={undefined}
+        className="left-auto m-0 flex h-dvh max-h-none w-[min(22rem,calc(100vw-1.5rem))] max-w-none flex-col overflow-hidden rounded-none border-0 p-0 sm:p-0 lg:hidden"
+      >
+        <div className="flex min-h-16 shrink-0 items-center justify-between gap-3 border-b border-gray-200 px-4">
+          <DialogTitle className="text-base font-semibold">{t("header.navigation")}</DialogTitle>
+          <DialogClose asChild>
+            <Button variant="ghost" size="icon" className="size-11 [&_svg]:size-5" aria-label={t("header.close_navigation")}><X aria-hidden="true" /></Button>
+          </DialogClose>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <nav aria-label={t("header.navigation")} className="space-y-1">
+            <NavLink to={homeLink.path} end onClick={close} className={cn(navLinkClass, "min-h-11")}>{t(homeLink.label)}</NavLink>
+            <NavLink to={newsLink.path} onClick={close} className={cn(navLinkClass, "min-h-11")}>{t(newsLink.label)}</NavLink>
+            <details open={catalogActive || undefined} className="group rounded-lg border border-gray-200">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 text-sm font-medium text-gray-800 hover:bg-red-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-red-600">
+                {t("sortiment")}
+                <ChevronDown aria-hidden="true" className="size-4 transition-transform group-open:rotate-180" />
+              </summary>
+              <ul className="space-y-0.5 border-t border-gray-100 p-1.5">
+                <li><NavLink to={sortimentLink.path} end onClick={close} className={navLinkClass}>{t("catalog.overview")}</NavLink></li>
+                <ProductNavigation mobile onNavigate={close} />
+              </ul>
+            </details>
+            <NavLink to={contactLink.path} onClick={close} className={cn(navLinkClass, "min-h-11")}>{t(contactLink.label)}</NavLink>
+          </nav>
+          <p className="mt-5 border-t border-gray-200 px-1 pt-4 text-sm font-semibold text-gray-950">{t("header.language")}</p>
+          <LanguageSelector className="mt-2 border-0 pt-0 sm:mt-2 [&_button]:h-11" />
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
-                  {/* Mobile user menu */}
-                  {userInfo && (
-                    <div className="pt-6 border-t border-gray-200">
-                      <div className="flex items-center mb-3 px-4">
-                        <User className="h-6 w-6 mr-2 text-red-600" />
-                        <div className="flex flex-col">
-                          <span className="font-bold text-xl text-gray-800">
-                            {userInfo.fullName}
-                          </span>
-                          {userInfo.isAdmin ? (
-                            <span className="text-xs font-bold text-yellow-700">
-                              {t("header.admin_role")}
-                            </span>
-                          ) : (
-                            <span className="text-xs font-bold text-blue-700">
-                              {t("header.basic_role")}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="space-y-1">
-                        <Link
-                          to="/admin/dashboard"
-                          onClick={() => setMobileMenuOpen(false)}
-                          className={`flex items-center px-4 py-3 rounded-lg font-medium transition ${
-                            isActiveRoute("/admin")
-                              ? "bg-red-50 text-red-700"
-                              : "text-gray-600 hover:text-red-600 hover:bg-red-50"
-                          }`}
-                        >
-                          <MonitorCog className="h-5 w-5 mr-3" />{" "}
-                          {t("header.admin_page")}
-                        </Link>
-                        <Link
-                          to="/account"
-                          onClick={() => setMobileMenuOpen(false)}
-                          className={`flex items-center px-4 py-3 rounded-lg font-medium transition ${
-                            isActiveRoute("/account")
-                              ? "bg-red-50 text-red-700"
-                              : "text-gray-600 hover:text-red-600 hover:bg-red-50"
-                          }`}
-                        >
-                          <User className="h-5 w-5 mr-3" />{" "}
-                          {t("header.my_account")}
-                        </Link>
-                        <button
-                          onClick={handleLogout}
-                          className="w-full flex items-center px-4 py-3 rounded-lg font-medium text-red-600 hover:bg-red-50 transition"
-                        >
-                          <LogOut className="h-5 w-5 mr-3" />{" "}
-                          {t("header.logout")}
-                        </button>
-                      </div>
-                    </div>
-                  )}
+function PublicHeader({ pathname }) {
+  const { t } = useTranslation();
+  const { userInfo, logout } = useAuth();
+  const navigate = useNavigate();
+  const [active, setActive] = useState(null);
+  const menus = { active, setActive };
+  const catalogActive = pathname === sortimentLink.path || productLinks.some(({ path }) => pathname === path || pathname.startsWith(path + "/"));
 
-                  {/* Login button */}
-                  {!userInfo && (
-                    <div className="pt-6 border-t border-gray-200">
-                      <Link
-                        to="/login"
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="block w-full bg-red-600 text-white text-center px-4 py-3 rounded-lg font-medium hover:bg-red-700 transition"
-                      >
-                        {t("login")}
-                      </Link>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
+  const handleLogout = () => {
+    logout();
+    navigate("/", { replace: true });
+  };
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-gray-200 bg-white shadow-sm">
+      <div className="container mx-auto flex h-16 items-center justify-between gap-2 px-3 sm:h-[4.5rem] sm:gap-4 sm:px-6 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+        <Link
+          to="/"
+          aria-label={`GoldFren · ${t("home")}`}
+          className="shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-4 lg:justify-self-start"
+        >
+          <img src="/logo/goldfren-logo.svg" alt="" className="h-8 w-28 object-contain object-left sm:h-9 sm:w-37" />
+        </Link>
+
+        <DesktopNavigation catalogActive={catalogActive} menus={menus} />
+
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 lg:justify-self-end">
+          <DesktopLanguageMenu menus={menus} />
+          {userInfo ? <AccountMenu user={userInfo} onLogout={handleLogout} menus={menus} /> : (
+            <Button asChild className="h-11 px-2.5 sm:px-3.5">
+              <Link to="/login" aria-label={t("login")}>
+                <LogIn aria-hidden="true" />
+                <span className="hidden min-[360px]:inline">{t("login")}</span>
+              </Link>
+            </Button>
+          )}
+          <MobileNavigation catalogActive={catalogActive} />
+        </div>
       </div>
     </header>
   );
 }
 
-export default React.memo(Header);
+export default function Header() {
+  const { pathname } = useLocation();
+  return <PublicHeader key={pathname} pathname={pathname} />;
+}

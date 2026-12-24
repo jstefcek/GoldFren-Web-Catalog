@@ -11,7 +11,7 @@ export function Custom_ResponsiveLine({
     tickValue = 10,
 }) {
   // Init translation hook
-  const { t } = useTranslation();
+  const { t } = useTranslation(["admin", "translation"]);
 
   // Translate axis texts
   const axisBottomLabel = axisBottomText ? t(axisBottomText) : "";

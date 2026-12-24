@@ -2,7 +2,8 @@
 export const validateInput = (input, type) => {
   if (!input || typeof input !== 'string') return false;
   if (type === 'username') {
-    return input.trim().length > 0;
+    // Basic authentication uses the first colon to separate the credentials.
+    return input.trim().length > 0 && !input.includes(':');
   }
   return type === 'password';
 };
@@ -30,7 +31,7 @@ export const securityUtils = {
       return btoa(binary);
     } catch (error) {
       console.error('Credential encoding error:', error);
-      throw new Error('Failed to encode credentials');
+      throw new Error('Failed to encode credentials', { cause: error });
     }
   },
 
@@ -66,17 +67,15 @@ export const securityUtils = {
 };
 
 // Form validation helper
-export const validateLoginForm = (username, password, t) => {
+export const validateLoginForm = (username, password) => {
   const errors = {};
   
   if (!validateInput(username, 'username')) {
-    errors.username = t("login_screen.invalid_username") || 
-      "Enter your username.";
+    errors.username = username ? "login_screen.invalid_username" : "login_screen.username_required";
   }
   
   if (!validateInput(password, 'password')) {
-    errors.password = t("login_screen.invalid_password") || 
-      "Enter your password.";
+    errors.password = "login_screen.invalid_password";
   }
   
   return errors;

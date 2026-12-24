@@ -1,95 +1,125 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AdminAddButton, AdminPage, AdminPageHeading } from "./AdminPage";
 import { useLocation } from "react-router-dom";
-import { formatUrlLinkPathtoLable } from "../../utils/utils";
-import DataGrid_Admin from "../DataGrid/DataGrid_Admin";
-import { useAuth } from "../../services/authContext";
-import CustomAddDialog from "../ui/Custom_AddDialog";
-import AlertDialog from "../ui/Custom_AlertDialog";
 import { useTranslation } from "react-i18next";
+import { catalogApi, requestJson, retryRead } from "../../services/apiClient";
+import { useAuth } from "../../services/authContext";
+import NotFound from "../../pages/NotFoundPage";
+import VehicleGrid from "../DataGrid/admin/VehicleGrid";
+import AlertDialog from "../ui/Custom_AlertDialog";
+import CustomAddDialog from "../ui/Custom_AddDialog";
+import CustomEditDialog from "../ui/Custom_EditDialog";
 
-const serverUrl = import.meta.env.VITE_API_URL;
+const vehicleTypes = new Set(["automobily", "motocykly", "motokary", "kola", "letadla", "prumysl"]);
+const vehicleQueryKey = ["catalog", "private", "vehicles"];
 
 export default function VehicleLayout() {
-  // Extract the vehicle type from the URL path
-  const location = useLocation();
-  const vehicleType = location.pathname.split("/").pop();
-  const { userInfo } = useAuth();
-  const [showDialog, setShowDialog] = useState(false);
-  const [alertDialog, setAlertDialog] = useState(null);
-  const [refreshToken, setRefreshToken] = useState(Date.now());
-  const { t } = useTranslation();
+  const { pathname } = useLocation();
+  const vehicleType = pathname.split("/").filter(Boolean).at(-1);
+  if (!vehicleTypes.has(vehicleType)) return <NotFound />;
+  return <VehicleCategory key={vehicleType} vehicleType={vehicleType} />;
+}
 
-  // Format the vehicle type to label
-  const vehicleLabel = formatUrlLinkPathtoLable(vehicleType);
+function VehicleCategory({ vehicleType }) {
+  const { t } = useTranslation(["admin", "translation"]);
+  const { userInfo, logout } = useAuth();
+  const queryClient = useQueryClient();
+  const [dialog, setDialog] = useState(null);
+  const [alertDialog, setAlertDialog] = useState(null);
+  const [revision, setRevision] = useState(0);
+  const { pathname, search } = useLocation();
+  const accessToken = userInfo?.access_token;
+
+  const onExpired = useCallback(() => {
+    logout(t("login_screen.session_expired"), pathname + search);
+  }, [logout, pathname, search, t]);
+
+  const openRow = useCallback((row, action) => {
+    setDialog({ mode: action ? "assignments" : "edit", row });
+  }, []);
+
+  const onSuccess = () => {
+    setDialog(null);
+    setRevision((value) => value + 1);
+    queryClient.invalidateQueries({ queryKey: vehicleQueryKey });
+    setAlertDialog({
+      title: t("datagrid.vehicle.saved"),
+      message: t(dialog.mode === "add" ? "datagrid.vehicle.created" : "datagrid.vehicle.updated"),
+      type: "success",
+      duration: 5,
+    });
+  };
 
   return (
-    <div className="min-h-auto px-4 sm:px-6 lg:px-8 bg-gray-50 relative">
-      <div className="max-w-auto mx-auto mt-4">
-        {/* Page label */}
-        <h2 className="text-3xl font-bold text-gray-900">{t("admin.vehicle." + vehicleType)}</h2>
+    <AdminPage>
+      <AdminPageHeading
+        title={t(`admin.vehicle.${vehicleType}`)}
+        actions={<AdminAddButton onClick={() => setDialog({ mode: "add" })}>{t(`admin.vehicle.${vehicleType}_add_button`)}</AdminAddButton>}
+      />
 
-        {/* Add button */}
-        <button
-          className="mt-2 mb-4 px-6 py-4 bg-red-600 text-white font-bold rounded-md cursor-pointer hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2"
-          onClick={() => setShowDialog(true)}
-        >
-          {t("admin.vehicle." + vehicleType + "_add_button")}
-        </button>
+      <VehicleGrid vehicleType={vehicleType} session={userInfo} onOpen={openRow} onExpired={onExpired} revision={revision} />
 
-        {/* DataGrid */}
-        <div className="mt-4 mb-8">
-          <DataGrid_Admin
-            category={`vozidla`}
-            apiUrl={`${serverUrl}/api/goldfren/internal/vozidla/kategorie?kategorie_kod=${vehicleType}`}
-            access_token={userInfo?.access_token}
-            show_checkbox={true}
-            listAll={false}
-            refreshToken={refreshToken}
-            dialogMode={true}
-            dialogTitle={`Editace vozidla - ${vehicleLabel}`}
-          />
-        </div>
-      </div>
-
-      {/* Add dialog */}
-      {showDialog && (
-        <CustomAddDialog
-          isOpen={showDialog}
-          onClose={() => setShowDialog(false)}
-          category="vozidla"
-          access_token={userInfo?.access_token}
-          onSuccess={() => {
-            setShowDialog(false);
-            setRefreshToken(Date.now());
-            setAlertDialog({
-              title: "Úspěch",
-              message: "Vozidlo bylo úspěšně vytvořeno.",
-              type: "success",
-              duration: 7,
-            });
-          }}
-          onError={(errMsg) =>
-            setAlertDialog({
-              title: "Chyba",
-              message: errMsg,
-              type: "error",
-              duration: 7,
-              onClose: () => setAlertDialog(null),
-            })
-          }
+      {dialog?.mode === "add" && (
+        <CustomAddDialog category="vozidla" access_token={accessToken} onClose={() => setDialog(null)} onSuccess={onSuccess} />
+      )}
+      {dialog?.mode === "assignments" && (
+        <CustomEditDialog
+          category="vozidlo_sortiment"
+          dialogTitle={t("datagrid.vehicle.assignments")}
+          recordLabel={dialog.row.model}
+          rowData={dialog.row}
+          access_token={accessToken}
+          onClose={() => setDialog(null)}
+          onSuccess={onSuccess}
+        />
+      )}
+      {dialog?.mode === "edit" && (
+        <VehicleEditor
+          row={dialog.row}
+          session={userInfo}
+          onClose={() => setDialog(null)}
+          onSuccess={onSuccess}
+          onExpired={onExpired}
         />
       )}
 
-      {/* Alert Dialog for errors or confirmations */}
-      {alertDialog && (
-        <AlertDialog
-          title={alertDialog.title}
-          message={alertDialog.message}
-          type={alertDialog.type}
-          duration={alertDialog.duration}
-          onClose={() => setAlertDialog(null)}
-        />
-      )}
-    </div>
+      {alertDialog && <AlertDialog {...alertDialog} onClose={() => setAlertDialog(null)} />}
+    </AdminPage>
+  );
+}
+
+function VehicleEditor({ row, session, onClose, onSuccess, onExpired }) {
+  const { t } = useTranslation();
+  const id = row.kod;
+  const query = useQuery({
+    queryKey: [...vehicleQueryKey, session.raw.user.id, "detail", id],
+    queryFn: ({ signal }) => requestJson(catalogApi(`vozidla/admin/${id}/`), { signal, token: session.access_token }),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: retryRead,
+  });
+
+  // Keep the loaded snapshot stable while editing the full record.
+  const [record, setRecord] = useState(null);
+  if (!record && query.data && !query.isFetching && !query.isError) setRecord(query.data);
+
+  useEffect(() => {
+    if (query.error?.status === 401) onExpired();
+  }, [onExpired, query.error]);
+
+  return (
+    <CustomEditDialog
+      category="vozidla"
+      dialogTitle={t("datagrid.vehicle.edit")}
+      recordLabel={row.model}
+      rowData={record}
+      loadingError={query.error}
+      onRetry={query.refetch}
+      access_token={session.access_token}
+      onClose={onClose}
+      onSuccess={onSuccess}
+    />
   );
 }

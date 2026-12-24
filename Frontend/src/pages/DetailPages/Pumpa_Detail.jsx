@@ -1,11 +1,10 @@
-import React from 'react';
+import { catalogApi } from "../../services/apiClient";
 import Hadicka_Layout from "../../components/DetailsPages/Pumpa_Layout";
-const serverUrl = import.meta.env.VITE_API_URL;
 
 function pumpa_detail() {
   return (
     <div className="container mx-auto">
-      <Hadicka_Layout category="pumpa_detail" apiUrl={`${serverUrl}/api/goldfren/v2/pumpy/`} />
+      <Hadicka_Layout category="pumpa_detail" apiUrl={catalogApi("pumpy/")} />
     </div>
   );
 }

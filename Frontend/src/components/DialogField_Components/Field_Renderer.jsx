@@ -1,6 +1,9 @@
-import {useState, useEffect, useRef} from "react";
-import { Eye, EyeOff, ImageOff } from "lucide-react";
-import BooleanToggleButton from "../ui/Custom_ButtonToggle";
+import { Input } from "../ui/shadcn/input";
+import { Button } from "../ui/shadcn/button";
+import { NativeSelect } from "../ui/shadcn/native-select";
+import { Textarea } from "../ui/shadcn/textarea";
+import {useState, useEffect, useId} from "react";
+import { Eye, EyeOff, ImagePlus, ShieldCheck, ShieldOff } from "lucide-react";
 import { CustomImageViewer } from "../ui/Custom_ImageViewer";
 import { formatDateLong, isFileObject } from "../../utils/utils";
 import SetupBoard from "../DialogField_Components/Setup_Board";
@@ -15,50 +18,28 @@ export default function FieldRenderer({
   error,
   vyrobceOptions = [],
   filteredSubkategorie = [],
-  dialogConfig = null,
   rowData = null,
-  access_token = null,
 }) {
+  const id = useId();
   const [showPassword, setShowPassword] = useState(false);
 
-  const [imageSrc, setImageSrc] = useState(null);
-  const [imageKey, setImageKey] = useState(0);
-  const objectUrlRef = useRef(null);
+  const [preview, setPreview] = useState(null);
+  const imageSrc = typeof value === "string" ? value : preview && preview.file === value ? preview.url : null;
 
   useEffect(() => {
-    if (col.type !== "image") return;
-
-    if (objectUrlRef.current) {
-      URL.revokeObjectURL(objectUrlRef.current);
-      objectUrlRef.current = null;
-    }
-
-    let nextUrl = null;
-
-    if (!value) {
-      setImageSrc(null);
-    } else if (typeof value === "string") {
-      setImageSrc(value);
-    } else if (isFileObject(value)) {
-      nextUrl = URL.createObjectURL(value);
-      setImageSrc(nextUrl);
-      objectUrlRef.current = nextUrl;
-    } else {
-      setImageSrc(null);
-    }
-
-    setImageKey((prev) => prev + 1);
-
+    if (col.type !== "image" || !isFileObject(value)) return;
+    const url = URL.createObjectURL(value);
+    let active = true;
+    queueMicrotask(() => { if (active) setPreview({ file: value, url }); });
     return () => {
-      if (objectUrlRef.current) {
-        URL.revokeObjectURL(objectUrlRef.current);
-        objectUrlRef.current = null;
-      }
+      active = false;
+      URL.revokeObjectURL(url);
     };
-  }, [value, col.type, col.key]);
+  }, [value, col.type]);
 
   const normalizeInputType = (t2) => (t2 === "input" ? "text" : t2 || "text");
   const hasError = !!error;
+  const fieldLabel = col.key === "publikovat" ? t("datagrid.vehicle.publish") : t(col.label);
 
   const controlClass = (col2, isPlaceholder = false) => {
     const textColor = isDisabled(col2)
@@ -76,12 +57,12 @@ export default function FieldRenderer({
 
   const wrapper = (children) => (
     <div className="flex flex-col">
-      <label className="text-lg font-bold text-gray-800 mb-2 flex items-center gap-1">
-        {t(col.label)}
-        {col.required && <span className="text-red-600">*</span>}
+      <label htmlFor={id} className="mb-1.5 flex items-center gap-1 text-sm font-semibold text-gray-800">
+        {fieldLabel}
+        {col.required && <span aria-hidden="true" className="text-red-600">*</span>}
       </label>
       {children}
-      {hasError && <span className="mt-1 text-xs text-red-600">{error}</span>}
+      {hasError && <span id={`${id}-error`} className="mt-1 text-xs text-red-700">{error}</span>}
     </div>
   );
 
@@ -101,18 +82,18 @@ export default function FieldRenderer({
   }
 
   if (col.type === "image") {
-    const componentKey = `${col.key}-${imageKey}`;
     const disabled = isDisabled(col);
 
     return wrapper(
       <div className="relative">
         {imageSrc ? (
           <CustomImageViewer
-            key={componentKey}
+            key={imageSrc}
             src={imageSrc}
             alt={col.label}
-            fullSize={true}
-            className="h-64 w-full object-contain border border-gray-300 rounded-md bg-white"
+            fullSize
+            showControls
+            className="h-36 w-full rounded-lg border border-gray-200 bg-gray-50 object-contain sm:h-44"
             allowUpload={!disabled}
             onUpload={handleImageReplace}
             allowDelete={!disabled}
@@ -120,18 +101,19 @@ export default function FieldRenderer({
           />
         ) : (
           <label
-            className={`flex flex-col items-center justify-center w-full h-64 border-2 border-dashed rounded-md 
-            ${hasError ? "border-red-600" : "border-gray-300"} 
-            ${disabled ? "cursor-not-allowed bg-gray-50" : "cursor-pointer hover:border-gray-400"}`}
+            className={`flex h-36 w-full flex-col items-center justify-center rounded-lg border border-dashed bg-gray-50 focus-within:ring-2 focus-within:ring-red-600 sm:h-44
+            ${hasError ? "border-red-600" : "border-gray-300"}
+            ${disabled ? "cursor-not-allowed" : "cursor-pointer hover:border-red-300 hover:bg-red-50/50"}`}
           >
-            <div className="flex flex-col items-center justify-center pt-5 pb-6">
-              <ImageOff className="w-8 h-8 text-gray-400 mb-2" />
-              {!disabled && <p className="text-sm text-gray-500">{t("Klikněte pro nahrání obrázku")}</p>}
+            <div className="flex flex-col items-center justify-center gap-2 p-3 text-center">
+              <ImagePlus aria-hidden="true" className="size-6 text-red-700" />
+              {!disabled && <p className="text-sm font-medium text-gray-700">{t("admin.record_editor.choose_image")}</p>}
             </div>
             {!disabled && (
               <input
+                id={id}
                 type="file"
-                className="hidden"
+                className="sr-only"
                 accept="image/*,.svg"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
@@ -147,23 +129,32 @@ export default function FieldRenderer({
   }
 
   if (col.type === "button") {
+    const checked = Boolean(value);
+    const Icon = checked ? ShieldCheck : ShieldOff;
+    const stateLabel = col.key === "publikovat"
+      ? t(checked ? "datagrid.vehicle.published" : "datagrid.vehicle.unpublished")
+      : t(col.buttonValue?.[checked] || (checked ? "datagrid.yes" : "datagrid.no"));
     return wrapper(
-      <div onBlur={() => onBlur(col.key)}>
-        <BooleanToggleButton
-          value={!!value}
-          editable={col.editable !== false}
-          onChange={(val) => onChange(col.key, val)}
-          labels={col.buttonValue || { true: "Ano", false: "Ne" }}
-        />
-      </div>
+      <Button
+        id={id} variant="outline" aria-pressed={checked} disabled={isDisabled(col)}
+        aria-label={`${fieldLabel} · ${stateLabel}`}
+        onBlur={() => onBlur(col.key)} onClick={() => onChange(col.key, !checked)}
+        className={`w-fit ${checked ? "border-green-200 bg-green-50 text-green-800" : "bg-gray-50 text-gray-700"}`}
+      >
+        <Icon aria-hidden="true" />{stateLabel}
+      </Button>
     );
   }
 
   if (col.key === "vyrobce") {
     const noOptions = (vyrobceOptions || []).length === 0;
     return wrapper(
-      <select
-        value={value || ""}
+      <NativeSelect
+        id={id}
+        wrapperClassName="w-full"
+        aria-invalid={hasError || undefined}
+        aria-describedby={hasError ? `${id}-error` : undefined}
+        value={value ?? ""}
         onChange={(e) => onChange(col.key, e.target.value)}
         onBlur={() => onBlur(col.key)}
         disabled={isDisabled(col)}
@@ -180,14 +171,18 @@ export default function FieldRenderer({
               {opt.label}
             </option>
           ))}
-      </select>
+      </NativeSelect>
     );
   }
 
   if (col.key === "kategorie") {
     return wrapper(
-      <select
-        value={value || ""}
+      <NativeSelect
+        id={id}
+        wrapperClassName="w-full"
+        aria-invalid={hasError || undefined}
+        aria-describedby={hasError ? `${id}-error` : undefined}
+        value={value ?? ""}
         onChange={(e) => onChange(col.key, e.target.value)}
         onBlur={() => onBlur(col.key)}
         disabled={isDisabled(col)}
@@ -202,14 +197,18 @@ export default function FieldRenderer({
             {t(opt.label)}
           </option>
         ))}
-      </select>
+      </NativeSelect>
     );
   }
 
   if (col.key === "subkategorie") {
     return wrapper(
-      <select
-        value={value || ""}
+      <NativeSelect
+        id={id}
+        wrapperClassName="w-full"
+        aria-invalid={hasError || undefined}
+        aria-describedby={hasError ? `${id}-error` : undefined}
+        value={value ?? ""}
         onChange={(e) => onChange(col.key, e.target.value)}
         onBlur={() => onBlur(col.key)}
         disabled={isDisabled(col)}
@@ -224,14 +223,18 @@ export default function FieldRenderer({
             {t(opt.label)}
           </option>
         ))}
-      </select>
+      </NativeSelect>
     );
   }
 
   if (col.type === "select" && Array.isArray(col.value)) {
     return wrapper(
-      <select
-        value={value || ""}
+      <NativeSelect
+        id={id}
+        wrapperClassName="w-full"
+        aria-invalid={hasError || undefined}
+        aria-describedby={hasError ? `${id}-error` : undefined}
+        value={value ?? ""}
         onChange={(e) => onChange(col.key, e.target.value)}
         onBlur={() => onBlur(col.key)}
         disabled={isDisabled(col)}
@@ -246,14 +249,17 @@ export default function FieldRenderer({
             {t(opt.label)}
           </option>
         ))}
-      </select>
+      </NativeSelect>
     );
   }
 
   if (col.type === "textarea") {
     return wrapper(
-      <textarea
-        value={value || ""}
+      <Textarea
+        id={id}
+        aria-invalid={hasError || undefined}
+        aria-describedby={hasError ? `${id}-error` : undefined}
+        value={value ?? ""}
         onChange={(e) => onChange(col.key, e.target.value)}
         onBlur={() => onBlur(col.key)}
         rows={5}
@@ -280,7 +286,7 @@ export default function FieldRenderer({
 
     return (
       <div className="flex flex-col">
-        <input type="hidden" value={value || ""} onChange={(e) => onChange(col.key, e.target.value)} />
+        <input type="hidden" value={value ?? ""} onChange={(e) => onChange(col.key, e.target.value)} />
         <span className={labelClassName}>{t(col.label)}</span>
       </div>
     );
@@ -290,15 +296,14 @@ export default function FieldRenderer({
     const disabled = isDisabled(col);
     return wrapper(
       <SetupBoard
+        key={`${rowData?.kod}:${col.key}`}
         col={col}
         value={value}
         t={t}
         disabled={disabled}
         onChange={onChange}
         onBlur={onBlur}
-        dialogConfig={dialogConfig}
         rowData={rowData}
-        access_token={access_token}
       />
     );
   }
@@ -306,33 +311,41 @@ export default function FieldRenderer({
   if (col.type === "password") {
     return wrapper(
       <div className="relative">
-        <input
+        <Input
+          id={id}
+          aria-invalid={hasError || undefined}
+          aria-describedby={hasError ? `${id}-error` : undefined}
           type={showPassword ? "text" : "password"}
-          value={value || ""}
+          value={value ?? ""}
           onChange={(e) => onChange(col.key, e.target.value)}
           onBlur={() => onBlur(col.key)}
           placeholder={col.placeholder || ""}
           disabled={isDisabled(col)}
           readOnly={isDisabled(col)}
-          className={controlClass(col) + " w-full"}
+          className={controlClass(col) + " w-full pr-12"}
         />
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t(showPassword ? "datagrid.hide_password" : "datagrid.show_password")}
           onClick={() => setShowPassword((v) => !v)}
           disabled={isDisabled(col)}
-          className="absolute inset-y-0 right-2 flex items-center text-gray-500"
+          className="absolute right-0.5 top-1/2 -translate-y-1/2 text-gray-500"
         >
           {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-        </button>
+        </Button>
       </div>
     );
   }
 
-  if (col.key === "username" || col.key === "nazev_modelu") {
+  if ((col.key === "username" && col.editable === false) || col.key === "nazev_modelu") {
     return wrapper(
-      <input
+      <Input
+        id={id}
+        aria-invalid={hasError || undefined}
+        aria-describedby={hasError ? `${id}-error` : undefined}
         type="text"
-        value={value || ""}
+        value={value ?? ""}
         disabled
         onBlur={() => onBlur(col.key)}
         className={`px-3 py-2 border ${
@@ -345,7 +358,10 @@ export default function FieldRenderer({
   if (col.dataType === "date" && value) {
     const date = new Date(value);
     return wrapper(
-      <input
+      <Input
+        id={id}
+        aria-invalid={hasError || undefined}
+        aria-describedby={hasError ? `${id}-error` : undefined}
         type="text"
         value={formatDateLong(date)}
         disabled
@@ -358,9 +374,12 @@ export default function FieldRenderer({
   }
 
   return wrapper(
-    <input
-      type={normalizeInputType(col.type)}
-      value={value || ""}
+    <Input
+      id={id}
+      aria-invalid={hasError || undefined}
+      aria-describedby={hasError ? `${id}-error` : undefined}
+      type={col.key === "email" ? "email" : normalizeInputType(col.type)}
+      value={value ?? ""}
       onChange={(e) => onChange(col.key, e.target.value)}
       onBlur={() => onBlur(col.key)}
       placeholder={col.placeholder || ""}

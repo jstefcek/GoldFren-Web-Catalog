@@ -1,11 +1,10 @@
-import React from 'react';
+import { catalogApi } from "../../services/apiClient";
 import Kotouc_Layout from "../../components/DetailsPages/Kotouc_Layout"
-const serverUrl = import.meta.env.VITE_API_URL;
 
-function kotouc_detail() {
+function kotouc_detail({ variant = false }) {
   return (
     <div className="container mx-auto">
-      <Kotouc_Layout category="kotouc_detail" apiUrl={`${serverUrl}/api/goldfren/v2/kotouce/`} />
+      <Kotouc_Layout category="kotouc_detail" apiUrl={catalogApi(variant ? "kotouce/variants/" : "kotouce/")} />
     </div>
   );
 }

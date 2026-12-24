@@ -7,180 +7,158 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from Components.GA4 import connect
 from google.analytics.data_v1beta import BetaAnalyticsDataClient
-from google.analytics.data_v1beta.types import DateRange, Dimension, Metric, RunReportRequest, FilterExpression, Filter, OrderBy
+from google.analytics.data_v1beta.types import BatchRunReportsRequest, DateRange, Dimension, Metric, RunReportRequest, FilterExpression, FilterExpressionList, Filter, OrderBy
 from GoldFrenAPI.utils.ga4_utils import prepare_request
 
-def get_home_page_metrics() -> dict:
-    """
-    Return today's, yesterday's, this month's, and last month's page metrics from GA4 
-    using the GA4 property's timezone, plus country breakdown for this month.
-    """
-    # Connect to GA4
-    CLIENT: BetaAnalyticsDataClient
-    GA4_PROPERTY_ID: str
-    GA4_TIMEZONE: str
-    CLIENT, GA4_PROPERTY_ID, GA4_TIMEZONE = connect()
 
-    # Current time localized to GA4 timezone
-    now_tz = datetime.now(ZoneInfo(GA4_TIMEZONE))
+def web_report_dates(end, days):
+    """Return the inclusive start and end dates for the given number of days."""
+    return (end - timedelta(days=days - 1)).isoformat(), end.isoformat()
 
-    # Calculate date ranges based on GA4 timezone
-    today = now_tz.strftime("%Y-%m-%d")
-    yesterday = (now_tz - timedelta(days=1)).strftime("%Y-%m-%d")
 
-    this_month_start = now_tz.replace(day=1).strftime("%Y-%m-%d")
-    this_month_end = now_tz.strftime("%Y-%m-%d")
-
-    last_month_end_dt = now_tz.replace(day=1) - timedelta(days=1)
-    last_month_start_dt = last_month_end_dt.replace(day=1)
-    last_month_start = last_month_start_dt.strftime("%Y-%m-%d")
-    last_month_end = last_month_end_dt.strftime("%Y-%m-%d")
-
-    # Prepare date range definitions
-    requests = {
-        "today": {
-            "date_ranges": [{"start_date": today, "end_date": today}],
-        },
-        "yesterday": {
-            "date_ranges": [{"start_date": yesterday, "end_date": yesterday}],
-        },
-        "this_month": {
-            "date_ranges": [{"start_date": this_month_start, "end_date": this_month_end}],
-        },
-        "last_month": {
-            "date_ranges": [{"start_date": last_month_start, "end_date": last_month_end}],
-        },
+def comparison_date_ranges(end, days):
+    """Return two adjacent periods of the same length, ending on the report day."""
+    return {
+        "current": web_report_dates(end, days),
+        "previous": web_report_dates(end - timedelta(days=days), days),
     }
 
-    # Execute GA4 report requests
-    results = {}
-    for period, params in requests.items():
-        # Build GA4 report request
-        req = RunReportRequest(
-            property=f"properties/{GA4_PROPERTY_ID}",
-            date_ranges=[DateRange(start_date=params["date_ranges"][0]["start_date"], end_date=params["date_ranges"][0]["end_date"],)],
-            metrics=[Metric(name="screenPageViews")],
-            order_bys=[
-                OrderBy(
-                    metric=OrderBy.MetricOrderBy(metric_name="screenPageViews"),
-                    desc=True,
-                )
+
+def get_home_page_metrics() -> dict:
+    """Return dashboard page views and active users by country with their comparison data."""
+    client, property_id, timezone = connect()
+    now = datetime.now(ZoneInfo(timezone))
+    today = now.date()
+    yesterday = today - timedelta(days=1)
+    day_before = yesterday - timedelta(days=1)
+    month_start = today.replace(day=1)
+    last_month_end = month_start - timedelta(days=1)
+    last_month_start = last_month_end.replace(day=1)
+    earlier_month_end = last_month_start - timedelta(days=1)
+    days = {"today": (today, today), "yesterday": (yesterday, yesterday), "day_before": (day_before, day_before)}
+    months = {
+        "this_month": (month_start, today),
+        "last_month": (last_month_start, last_month_end),
+        "earlier_month": (earlier_month_end.replace(day=1), earlier_month_end),
+    }
+    periods = {
+        name: (start.isoformat(), end.isoformat())
+        for name, (start, end) in (days | months).items()
+    }
+    country_periods = comparison_date_ranges(today, 30)
+
+    # Batch the daily, monthly and country reports to reuse the same reporting date.
+    page_views_requests = [
+        RunReportRequest(
+            date_ranges=[
+                DateRange(name=name, start_date=periods[name][0], end_date=periods[name][1])
+                for name in group
             ],
+            metrics=[Metric(name="screenPageViews")],
         )
-        
-        # Run report
-        res = CLIENT.run_report(request=req)
+        for group in (days, months)
+    ]
+    country_requests = [
+        RunReportRequest(
+            date_ranges=[DateRange(start_date=start, end_date=end)],
+            dimensions=[Dimension(name="country")],
+            metrics=[Metric(name="activeUsers")],
+            order_bys=[OrderBy(metric=OrderBy.MetricOrderBy(metric_name="activeUsers"), desc=True)],
+        )
+        for start, end in country_periods.values()
+    ]
+    daily, monthly, current_countries, previous_countries = client.batch_run_reports(BatchRunReportsRequest(
+        property=f"properties/{property_id}",
+        requests=page_views_requests + country_requests,
+    )).reports
 
-        # Extract metric value safely
-        if res.rows and res.rows[0].metric_values:
-            results[period] = int(res.rows[0].metric_values[0].value)
-        else:
-            results[period] = 0
-            
-    # Calculate date ranges based on GA4 timezone
-    last_30_days_start = (now_tz - timedelta(days=30)).strftime("%Y-%m-%d")
-    last_30_days_end = now_tz.strftime("%Y-%m-%d")
-
-    # Build GA4 report request for country breakdown this month
-    req_countries = RunReportRequest(
-        property=f"properties/{GA4_PROPERTY_ID}",
-        date_ranges=[
-            DateRange(start_date=last_30_days_start, end_date=last_30_days_end),
-        ],
-        dimensions=[Dimension(name="country")],
-        metrics=[Metric(name="activeUsers")],
-        order_bys=[
-            OrderBy(
-                metric=OrderBy.MetricOrderBy(metric_name="activeUsers"),
-                desc=True,
-            )
-        ],
-    )
-    
-    # Run report for country breakdown
-    res_countries = CLIENT.run_report(request=req_countries)
-
-    # Extract country data
-    countries = []
-    for row in res_countries.rows:
-        country_name = row.dimension_values[0].value if row.dimension_values else "Unknown"
-        active_users = int(row.metric_values[0].value) if row.metric_values else 0
-        countries.append({
-            "country": country_name,
-            "activeUsers": active_users
+    page_views = {}
+    for group, report in ((days, daily), (months, monthly)):
+        if not report.metadata.subject_to_thresholding:
+            page_views.update(dict.fromkeys(group, 0))
+        page_views.update({
+            row.dimension_values[0].value: int(row.metric_values[0].value)
+            for row in report.rows
         })
-    
-    # Add countries to results
-    results["countries"] = countries
-    
-    # Add generated timestamp info
-    results["generated_at"] = now_tz
 
-    # Return compiled results
-    return results
+    previous_users = {
+        row.dimension_values[0].value: int(row.metric_values[0].value)
+        for row in previous_countries.rows
+    }
+    missing_users = None if previous_countries.metadata.subject_to_thresholding else 0
+    return {
+        **page_views,
+        "periods": periods,
+        "countries": [
+            {
+                "country": row.dimension_values[0].value,
+                "activeUsers": int(row.metric_values[0].value),
+                "previousActiveUsers": previous_users.get(row.dimension_values[0].value, missing_users),
+            }
+            for row in current_countries.rows
+        ],
+        "country_periods": country_periods,
+        "generated_at": now.isoformat(),
+    }
+
 
 def get_top_searched_manufacturers(limit: int = 10, days: int = 30) -> dict:
-    """
-    Function returned top searched manufacturers from Google Analytics 4.
-    For default, it returns top 10 manufacturers for the last 30 days,
-    """
-    # Connect to GA4
-    CLIENT: BetaAnalyticsDataClient
-    GA4_PROPERTY_ID: str
-    GA4_TIMEZONE: str
-    CLIENT, GA4_PROPERTY_ID, GA4_TIMEZONE = connect()
-    
-    # Current time localized to GA4 timezone
-    now_tz = datetime.now(ZoneInfo(GA4_TIMEZONE))
-    
-    # Calculate date ranges based on GA4 timezone
-    start_date = (now_tz - timedelta(days=days)).strftime("%Y-%m-%d")
-    end_date = now_tz.strftime("%Y-%m-%d")
-    
-    # Prepare GA4 request
-    req = RunReportRequest(
-        property=f"properties/{GA4_PROPERTY_ID}",
-        date_ranges=[DateRange(start_date=start_date, end_date=end_date)],
-        dimensions=[Dimension(name="customEvent:vyrobce")],
+    """Return the most searched manufacturers and their previous-period search counts."""
+    client, property_id, timezone = connect()
+    now = datetime.now(ZoneInfo(timezone))
+    periods = comparison_date_ranges(now.date(), days)
+    dimension = "customEvent:vyrobce"
+    search_events = FilterExpression(filter=Filter(
+        field_name="eventName",
+        string_filter=Filter.StringFilter(value="vehicle_search"),
+    ))
+    start, end = periods["current"]
+    request = RunReportRequest(
+        property=f"properties/{property_id}",
+        date_ranges=[DateRange(start_date=start, end_date=end)],
+        dimensions=[Dimension(name=dimension)],
         metrics=[Metric(name="eventCount")],
-        dimension_filter=FilterExpression(
-            filter=Filter(
-                field_name="eventName",
-                string_filter=Filter.StringFilter(value="vehicle_search"),
-            )
-        ),
-        order_bys=[
-            OrderBy(
-                metric=OrderBy.MetricOrderBy(metric_name="eventCount"),
-                desc=True,
-            )
-        ],
+        dimension_filter=search_events,
+        order_bys=[OrderBy(metric=OrderBy.MetricOrderBy(metric_name="eventCount"), desc=True)],
         limit=limit,
     )
-    
-    # Run report
-    res = CLIENT.run_report(req)
-    
-    # Extract response data
-    result = {
-        "manufacturers": {}
+    report = client.run_report(request)
+    current = {
+        row.dimension_values[0].value: int(row.metric_values[0].value)
+        for row in report.rows
     }
-    for row in res.rows:
-        # Extract values
-        vyrobce = (row.dimension_values[0].value or "").strip()
-        count_raw = row.metric_values[0].value or "0"
-        
-        # Safely convert values
-        searches = int(float(count_raw)) if count_raw else 0
+    previous = {}
+    if current:
+        # Keep the current ranking and compare the same brands, wherever they ranked before.
+        start, end = periods["previous"]
+        previous_report = client.run_report(RunReportRequest(
+            property=request.property,
+            date_ranges=[DateRange(start_date=start, end_date=end)],
+            dimensions=request.dimensions,
+            metrics=request.metrics,
+            dimension_filter=FilterExpression(and_group=FilterExpressionList(
+                expressions=[
+                    search_events,
+                    FilterExpression(filter=Filter(
+                        field_name=dimension, in_list_filter=Filter.InListFilter(values=list(current), case_sensitive=True),
+                    )),
+                ],
+            )),
+        ))
+        missing_searches = None if previous_report.metadata.subject_to_thresholding else 0
+        previous = dict.fromkeys(current, missing_searches)
+        previous.update({
+            row.dimension_values[0].value: int(row.metric_values[0].value)
+            for row in previous_report.rows
+        })
 
-        # Add to manufacturers dictionary
-        result["manufacturers"][vyrobce] = searches
-        
-    # Add generated timestamp info
-    result["generated_at"] = now_tz
-    
-    # Return compiled manufacturers data    
-    return result
+    return {
+        "manufacturers": {name.strip(): count for name, count in current.items()},
+        "previous_manufacturers": {name.strip(): count for name, count in previous.items()},
+        "periods": periods,
+        "generated_at": now.isoformat(),
+    }
+
 
 def get_sessions_manual_source(days: int) -> dict:
     """
@@ -197,8 +175,7 @@ def get_sessions_manual_source(days: int) -> dict:
     now_tz = datetime.now(ZoneInfo(GA4_TIMEZONE))
     
     # Calculate date ranges based on GA4 timezone
-    start_date = (now_tz - timedelta(days=days)).strftime("%Y-%m-%d")
-    end_date = now_tz.strftime("%Y-%m-%d")
+    start_date, end_date = web_report_dates(now_tz.date(), days)
     
     # Prepare GA4 request
     req = prepare_request(property_id=GA4_PROPERTY_ID, 
@@ -260,8 +237,7 @@ def get_language_sessions(limit: int = 10, days: int = 30) -> dict:
     now_tz = datetime.now(ZoneInfo(GA4_TIMEZONE))
     
     # Calculate date ranges based on GA4 timezone
-    start_date = (now_tz - timedelta(days=days)).strftime("%Y-%m-%d")
-    end_date = now_tz.strftime("%Y-%m-%d")
+    start_date, end_date = web_report_dates(now_tz.date(), days)
     
     # Prepare GA4 request
     req = prepare_request(property_id=GA4_PROPERTY_ID, 
@@ -319,8 +295,7 @@ def get_top_view_pages(limit: int = 10, days: int = 30) -> dict:
     now_tz = datetime.now(ZoneInfo(GA4_TIMEZONE))
     
     # Calculate date ranges based on GA4 timezone
-    start_date = (now_tz - timedelta(days=days)).strftime("%Y-%m-%d")
-    end_date = now_tz.strftime("%Y-%m-%d")
+    start_date, end_date = web_report_dates(now_tz.date(), days)
     
     # Prepare GA4 request
     req = prepare_request(property_id=GA4_PROPERTY_ID, 
@@ -374,66 +349,43 @@ def get_top_view_pages(limit: int = 10, days: int = 30) -> dict:
     return result
 
 def get_web_stats_summary(days: int) -> dict:
-    """
-    Return a summary of web statistics from GA4 including active users, sessions,
-    screen page views, engagement rate, new users and average session duration for the last 30 days.
-    """
-    # Connect to GA4
-    CLIENT: BetaAnalyticsDataClient
-    GA4_PROPERTY_ID: str
-    GA4_TIMEZONE: str
-    CLIENT, GA4_PROPERTY_ID, GA4_TIMEZONE = connect()
-    
-    # Current time localized to GA4 timezone
-    now_tz = datetime.now(ZoneInfo(GA4_TIMEZONE))
-    
-    # Calculate date ranges based on GA4 timezone
-    start_date = (now_tz - timedelta(days=days)).strftime("%Y-%m-%d")
-    end_date = now_tz.strftime("%Y-%m-%d")
-    
-    # Prepare GA4 request
-    req = RunReportRequest(
-        property=f"properties/{GA4_PROPERTY_ID}",
-        date_ranges=[DateRange(start_date=start_date, end_date=end_date)],
-        metrics=[
-            Metric(name="activeUsers"),
-            Metric(name="sessions"),
-            Metric(name="screenPageViews"),
-            Metric(name="engagementRate"),
-            Metric(name="averageSessionDuration"),
-            Metric(name="newUsers"),
+    """Return aggregate website metrics for the selected and preceding periods."""
+    client, property_id, timezone = connect()
+    now = datetime.now(ZoneInfo(timezone))
+    periods = comparison_date_ranges(now.date(), days)
+
+    # Let GA4 calculate distinct users, rates and averages over each full period.
+    fields = {
+        "activeUsers": lambda value: int(float(value)),
+        "sessions": lambda value: int(float(value)),
+        "screenPageViews": lambda value: int(float(value)),
+        "engagementRate": lambda value: round(float(value) * 100, 2),
+        "averageSessionDuration": lambda value: round(float(value), 2),
+        "newUsers": lambda value: int(float(value)),
+    }
+    report = client.run_report(RunReportRequest(
+        property=f"properties/{property_id}",
+        date_ranges=[
+            DateRange(name=name, start_date=start, end_date=end)
+            for name, (start, end) in periods.items()
         ],
-    )
-    
-    # Run report
-    res = CLIENT.run_report(req)
-    
-    # Extract response data
-    result = {
-        "activeUsers": 0,
-        "sessions": 0,
-        "screenPageViews": 0,
-        "engagementRate": 0.0,
-        "averageSessionDuration": 0.0,
-        "newUsers": 0,
-        "generated_at": now_tz.isoformat(),
+        metrics=[Metric(name=field) for field in fields],
+    ))
+    values = {}
+    for row in report.rows:
+        period = row.dimension_values[0].value
+        values[period] = {
+            key: convert(metric.value or "0")
+            for (key, convert), metric in zip(fields.items(), row.metric_values, strict=True)
+        }
+
+    return {
+        **values.get("current", dict.fromkeys(fields, 0)),
+        "previous": values.get("previous"),
+        "periods": periods,
+        "generated_at": now.isoformat(),
     }
 
-    # If no rows returned, return default result
-    if not res.rows:
-        return result
-
-    # Extract metric values from the first row
-    vals = res.rows[0].metric_values
-    result["activeUsers"] = int(float(vals[0].value or 0))
-    result["sessions"] = int(float(vals[1].value or 0))
-    result["screenPageViews"] = int(float(vals[2].value or 0))
-    result["engagementRate"] = round(float(vals[3].value or 0.0) * 100.0, 2) # Convert to percentage
-    result["averageSessionDuration"] = round(float(vals[4].value or 0.0), 2) # In seconds
-    result["newUsers"] = int(float(vals[5].value or 0))
-
-    # Return the result
-    return result
 
 def get_traffic_over_time(days: int) -> dict:
     """
@@ -449,8 +401,7 @@ def get_traffic_over_time(days: int) -> dict:
     now_tz = datetime.now(ZoneInfo(GA4_TIMEZONE))
     
     # Calculate date ranges based on GA4 timezone
-    start_date = (now_tz - timedelta(days=days)).strftime("%Y-%m-%d")
-    end_date = now_tz.strftime("%Y-%m-%d")
+    start_date, end_date = web_report_dates(now_tz.date(), days)
     
     # Prepare GA4 request
     req = prepare_request(property_id=GA4_PROPERTY_ID, 
@@ -509,8 +460,7 @@ def get_engagment_quality(days: int) -> dict:
     now_tz = datetime.now(ZoneInfo(GA4_TIMEZONE))
     
     # Calculate date ranges based on GA4 timezone
-    start_date = (now_tz - timedelta(days=days)).strftime("%Y-%m-%d")
-    end_date = now_tz.strftime("%Y-%m-%d")
+    start_date, end_date = web_report_dates(now_tz.date(), days)
     
     # Prepare GA4 request
     req = prepare_request(property_id=GA4_PROPERTY_ID, 
@@ -566,8 +516,7 @@ def get_device_engagment(days: int) -> dict:
     now_tz = datetime.now(ZoneInfo(GA4_TIMEZONE))
     
     # Calculate date ranges based on GA4 timezone
-    start_date = (now_tz - timedelta(days=days)).strftime("%Y-%m-%d")
-    end_date = now_tz.strftime("%Y-%m-%d")
+    start_date, end_date = web_report_dates(now_tz.date(), days)
     
     # Prepare GA4 request
     req = prepare_request(property_id=GA4_PROPERTY_ID, 

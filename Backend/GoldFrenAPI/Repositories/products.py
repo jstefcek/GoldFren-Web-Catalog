@@ -3,39 +3,52 @@ from GoldFrenAPI.Repositories.vehicles import PRODUCT_RELATIONS, PUBLIC_VEHICLE_
 
 
 PRODUCT_COLUMNS = ("kod", "cislo_dilu", "kategorie", "obrazek", "vektor", "publikovat")
+COMPETITOR_COLUMNS = (
+    "konkurence_sbs", "konkurence_ebc", "konkurence_ferodo", "konkurence_a2z",
+    "konkurence_rapco", "konkurence_grove", "konkurence_cleveland", "konkurence_matco",
+)
 PRODUCT_EXTRA_COLUMNS = {
     "adaptery": ("typ", "prumer", "typ_uchyceni", "roztec_brzdic"),
-    "brzdice": ("typ_uchyceni", "pocet_pistku"),
-    "desticky": ("typ", "material", "oem_cisla", "obchodni_nazev"),
-    "hadicky": (),
-    "prislusenstvi": ("typ",),
-    "pumpy": ("prumer",),
+    "brzdice": ("typ_uchyceni", "pocet_pistku", "popis"),
+    "desticky": ("typ", "material", "oem_cisla", "obchodni_nazev", *COMPETITOR_COLUMNS),
+    "hadicky": ("poznamka",),
+    "prislusenstvi": ("typ", "popis", "poznamka"),
+    "pumpy": ("prumer", "poznamka"),
 }
 PRODUCT_RANGE_FILTERS = {
     "adaptery": {"prumer": "product.prumer", "roztec": "attachment.roztec_brzdic"},
     "brzdice": {"pocet_pistku": "product.pocet_pistku"},
     "pumpy": {"prumer": "product.prumer"},
 }
-COMPETITOR_COLUMNS = (
-    "konkurence_sbs", "konkurence_ebc", "konkurence_ferodo", "konkurence_a2z",
-    "konkurence_rapco", "konkurence_grove", "konkurence_cleveland", "konkurence_matco",
-)
+
+
+def matching_fitments(product, product_id_sql, states, position):
+    """Build the fitment source and visibility filters used by product searches."""
+    conditions = [f"link.{product} = {product_id_sql}"]
+    if not states:
+        conditions.append(f"link.vozidlo IN ({PUBLIC_VEHICLE_IDS})")
+    if position:
+        conditions.append("position.nazev_eng = %s")
+    where = " AND ".join(conditions)
+    return f"""
+        FROM c_vozidlo_{product} link
+        JOIN c_pozice position ON position.kod = link.pozice
+        WHERE {where}
+    """, (position,) if position else ()
 
 
 def add_fitment_filter(conditions, params, product, product_id_sql, states, position):
     """Require a matching fitment, scoped to visible vehicles for public reads."""
-    fitment = [f"link.{product} = {product_id_sql}"]
-    if not states:
-        fitment.append(f"link.vozidlo IN ({PUBLIC_VEHICLE_IDS})")
-    if position:
-        fitment.append("position.nazev_eng = %s")
-        params.append(position)
-    where = " AND ".join(fitment)
-    conditions.append(f"""
-        EXISTS (SELECT 1 FROM c_vozidlo_{product} link
-                JOIN c_pozice position ON position.kod = link.pozice
-                WHERE {where})
-    """)
+    source, values = matching_fitments(product, product_id_sql, states, position)
+    conditions.append(f"EXISTS (SELECT 1 {source})")
+    params.extend(values)
+
+
+def fitment_positions(product, product_id_sql, states, position):
+    """Return display labels from the same authorized fitments that matched the search."""
+    source, params = matching_fitments(product, product_id_sql, states, position)
+    return f"""(SELECT GROUP_CONCAT(DISTINCT position.nazev_eng
+                      ORDER BY position.nazev_eng SEPARATOR ', ') {source})""", params
 
 
 def add_range_filters(conditions, params, columns, filters):
@@ -70,6 +83,9 @@ def product_query(category, *, states, ordering, search, fitments_only=False, **
         else:
             conditions.append("LOCATE(%s, product.cislo_dilu) > 0")
         params.append(search)
+    if "cislo_dilu" in filters:
+        conditions.append("LOCATE(%s, product.cislo_dilu) > 0")
+        params.append(filters["cislo_dilu"])
     for field in ("kategorie", "typ"):
         if field in filters:
             conditions.append(f"product.{field} = %s")
@@ -91,6 +107,11 @@ def product_query(category, *, states, ordering, search, fitments_only=False, **
     position = filters.get("pozice")
     if fitments_only or position:
         add_fitment_filter(conditions, params, product, "product.kod", states, position)
+    if fitments_only:
+        labels, values = fitment_positions(product, "product.kod", states, position)
+        fields += f", {labels} AS pozice"
+        columns += ("pozice",)
+        params[1:1] = values
     where = " AND ".join(conditions)
     sql = f"""
         SELECT CONCAT(%s, product.kod) AS row_id, {fields}

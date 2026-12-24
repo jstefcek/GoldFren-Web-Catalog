@@ -5,6 +5,7 @@ import { EXCEL_COLUMN_CONFIG } from "../../config/export_excel_config";
 export async function ExportToExcel({
   data,
   category = null,
+  columns: exportColumns,
   t = (x) => x,
   fileName = "exported_data",
   onStart,
@@ -83,14 +84,13 @@ export async function ExportToExcel({
     // Flat data export in DataGrid or single category
     else if (Array.isArray(data)) {
       const configKey = category ? `${category}` : null;
-      const config = configKey ? EXCEL_COLUMN_CONFIG[configKey] : null;
+      const columns = exportColumns ?? EXCEL_COLUMN_CONFIG[configKey]?.columns;
 
-      if (!config) {
+      if (!columns) {
         console.warn(`No Excel column config found for category: ${configKey}`);
         throw new Error(`No Excel column config found for category: ${configKey}`);
       }
 
-      const { columns } = config;
       const headers = columns.map((col) => col.header);
 
       const rows = data.map((item) =>

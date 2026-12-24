@@ -11,7 +11,7 @@ export const transformers = {
   objem: (data) => {
     const seen = new Set();
     return data
-      .map((item) => ({ value: item.objem, label: item.objem }))
+      .map((item) => ({ value: item.objem, label: String(item.objem) }))
       .filter((option) => {
         if (seen.has(option.value)) return false;
             seen.add(option.value);

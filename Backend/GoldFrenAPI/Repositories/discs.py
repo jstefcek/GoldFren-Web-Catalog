@@ -1,12 +1,13 @@
 from Components.MySQL import catalog_cursor, fetch_records
 from GoldFrenAPI.Repositories.catalog_page import CatalogQuery, order_by
-from GoldFrenAPI.Repositories.products import add_fitment_filter, add_range_filters
+from GoldFrenAPI.Repositories.products import add_fitment_filter, add_range_filters, fitment_positions
 
 
 DISC_ORDERING = ("cislo_dilu", "-cislo_dilu", "od", "-od", "thk", "-thk")
 DISC_COLUMNS = (
     "row_id", "kod", "varianta_kod", "cislo_dilu", "kategorie", "typ",
     "obrazek", "vektor", "od", "hd", "id", "thk", "publikovat",
+    "typ_nazev", "konkurence_braking", "konkurence_ngbrakes", "poznamka",
 )
 DISC_RANGES = {
     "vnejsi_prumer": "discs.od",
@@ -34,23 +35,41 @@ DISC_LIST_QUERY = """
 
 def disc_query(*, ordering, states, search, fitments_only=False, **filters):
     """Build the matching disc and variant rows for both paging and exports."""
-    publication = "publikovat IN (0, 1)" if states else "publikovat = 1"
+    publication = "discs.publikovat IN (0, 1)" if states else "discs.publikovat = 1"
     conditions = [publication]
     params = []
     if search:
-        conditions.append("LOCATE(%s, cislo_dilu) > 0")
+        conditions.append("LOCATE(%s, discs.cislo_dilu) > 0")
         params.append(search)
+    if "cislo_dilu" in filters:
+        conditions.append("LOCATE(%s, discs.cislo_dilu) > 0")
+        params.append(filters["cislo_dilu"])
     for field in ("kategorie", "typ"):
         if field in filters:
-            conditions.append(f"{field} = %s")
+            conditions.append(f"discs.{field} = %s")
             params.append(filters[field])
     add_range_filters(conditions, params, DISC_RANGES, filters)
     position = filters.get("pozice")
     if fitments_only or position:
         add_fitment_filter(conditions, params, "kotouc", "discs.kod", states, position)
 
-    sql = f"SELECT * FROM ({DISC_LIST_QUERY}) AS discs WHERE " + " AND ".join(conditions)
-    return CatalogQuery(sql, tuple(params), DISC_COLUMNS, order_by(ordering, "kod ASC, varianta_kod ASC"))
+    columns = DISC_COLUMNS
+    positions = ""
+    if fitments_only:
+        labels, values = fitment_positions("kotouc", "discs.kod", states, position)
+        positions = f", {labels} AS pozice"
+        columns += ("pozice",)
+        params[:0] = values
+    where = " AND ".join(conditions)
+    sql = f"""
+        SELECT discs.*, kind.nazev AS typ_nazev, product.konkurence_braking,
+               product.konkurence_ngbrakes, product.poznamka{positions}
+        FROM ({DISC_LIST_QUERY}) AS discs
+        JOIN d_kotouce product ON product.kod = discs.kod
+        LEFT JOIN c_kotouc_typ kind ON kind.kod = discs.typ
+        WHERE {where}
+    """
+    return CatalogQuery(sql, tuple(params), columns, order_by(ordering, "kod ASC, varianta_kod ASC"))
 
 
 def disc_detail(record_id, *, variant, states):

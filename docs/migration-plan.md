@@ -317,6 +317,8 @@ Append `export/` to a versioned list path before its query string. Exports requi
 - [ ] Verify login redirects, refreshes, deep links, expired sessions, unauthorized access and logout. Confirm a direct visit to an admin URL while logged out does not fetch dashboard code or data.
 - [ ] Compare the production bundle and browser network trace against phase 0. Check the home page, public search, product detail and login separately.
 
+The React dashboard uses `/admin/*`, and Django administration uses `/django-admin/`. The frontend checks `GET /api/goldfren/v2/auth/session/` before loading the dashboard. Login returns to the requested admin route after session verification.
+
 **Complete when** anonymous visits load zero admin-specific JavaScript bundles or admin API data, and authorized users can refresh a dashboard deep link successfully.
 
 <a id="phase-10"></a>
@@ -329,20 +331,30 @@ Append `export/` to a versioned list path before its query string. Exports requi
 - [ ] Invalidate affected lists, details and statistics after successful edits. Clear private cached data on logout and user changes.
 - [ ] Test rapid filtering, back and forward navigation, session expiry, empty results, failed requests and recovery.
 
+The first frontend migration covers public product lists, product detail and disc variants, vehicle compatibility, and both home search modes. Public grids use v2 pages for normal pagination and part-number filtering. The existing advanced filter combinations and sorts outside the API contract run locally over v2 pages fetched on demand. Public CSV, Excel and printing continue to use selected rows, including selections across pages. Dashboard grids continue to use their existing data fetching in this phase.
+
 **Complete when** page changes fetch only the required data, stale responses cannot replace newer results and private data cannot carry over between users.
 
 <a id="phase-11"></a>
 ## Phase 11 — TanStack Table and shadcn/ui
 
-- [ ] Inventory features in [DataGrid.jsx](../Frontend/src/components/DataGrid/DataGrid.jsx) and [DataGrid_Admin.jsx](../Frontend/src/components/DataGrid/DataGrid_Admin.jsx). Preserve GoldFren styling, translations and responsive behavior.
-- [ ] Pilot the vehicle administration grid. Use TanStack Table for state, TanStack Query for data, shadcn/ui for controls and Tailwind for styling.
+- [x] Inventory the two legacy grids and preserve their catalog filters, detail links, selection and editing actions in the [shared grid](../Frontend/src/components/DataGrid/shared/CatalogGrid.jsx).
+- [x] Pilot the public catalog grid with TanStack Table for state, TanStack Query for data, and shadcn/ui and Tailwind for the controls. Apply it to public category pages, search results and compatibility lists.
 - [ ] Build shared table, toolbar, header, filters, pagination, column visibility, selection, export, loading, empty and error components. Keep admin actions permission-aware.
 - [ ] Enable manual server-side pagination, sorting and filtering. Supply the filtered row count and translate the zero-based UI index to the one-based API page.
 - [ ] Verify page sizes 10, 25, 50 and 100. Use stable IDs across pages, including distinct product variants. Define selection behavior when filters change.
 - [ ] Preserve CSV, Excel and printing. Clearly distinguish current page, selected rows and all filtered results. Verify export counts.
 - [ ] Preserve add, edit and publish workflows. Evaluate React Hook Form and Zod for forms. Add bulk actions or virtualization only where needed.
-- [ ] Roll out to remaining admin grids, public catalog pages, search results and product compatibility lists. Test keyboard navigation, mobile layouts and all supported languages.
-- [ ] Retire the two legacy grids and obsolete endpoints after feature parity and performance checks pass.
+- [x] Migrate the vehicle administration grid. Keep the existing add, edit, publish, and product assignment dialogs and use authenticated v2 pages for filters and sorting.
+- [x] Roll out TanStack Table and GoldFren-styled shadcn/ui across administration, including catalog products, manufacturers, accounts, manufacturer fitments and analytics reports.
+- [x] Retire the two legacy React grids.
+- [x] Migrate the remaining editable lists and manufacturer fitment report to authenticated v2 pages with TanStack Query.
+
+The public pilot remembers visible columns by table type and keeps product links available. Selection persists across pages and clears when filters change. Exports use the selected rows and their configured fields even when a column is hidden on screen. Catalog paging and supported sorts still use the v2 API.
+
+The vehicle pilot supports selected-row CSV, Excel and printing, plus a server-generated CSV of all filtered vehicles. The edit form retrieves the raw vehicle record before saving, including an unset end year and the vehicle note. Private query data is cleared when the session ends or changes.
+
+Product, manufacturer and account grids use server-side paging, sorting and grouped filters. Product editors fetch the full base record when opened. Manufacturer fitment reports page each published category and load all matching rows only when exporting the multi-sheet workbook. Website analytics retain their date ranges and sortable report tables, with a matching traffic chart on the dashboard.
 
 **Complete when** public and admin grids share one implementation, exports are correct across pages and the browser no longer downloads whole datasets for normal pagination.
 

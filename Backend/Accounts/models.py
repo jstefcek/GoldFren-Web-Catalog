@@ -31,3 +31,15 @@ class CatalogAccount(User):
             ("add_catalog_accounts", "Can add catalog accounts"),
             ("change_catalog_accounts", "Can change catalog accounts"),
         )
+
+
+class AccountSignIn(models.Model):
+    """Keep the latest successful catalog sign-ins for an internal account."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    signed_in_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "accounts_signin"
+        ordering = ["-signed_in_at", "-pk"]
+        indexes = [models.Index(fields=["user", "-signed_in_at", "-id"], name="accounts_signin_recent")]

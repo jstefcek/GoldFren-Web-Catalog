@@ -1,4 +1,5 @@
 import csv
+import json
 from datetime import timedelta
 from io import StringIO
 from urllib.parse import parse_qs, urlsplit
@@ -181,6 +182,173 @@ class CatalogMySQLContracts(TestCase):
         self.assertEqual((detail["row_id"], detail["cislo_dilu"]), ("variant:1", "D1-1"))
         self.assertEqual(client.get(base + "kotouce/variants/2/").status_code, 404)
         self.assertEqual(client.get(base + "kotouce/variants/2/?states=true").status_code, 403)
+
+    def test_admin_vehicle_grid_filters_exports_and_updates_publication(self):
+        """Keep admin list fields, raw editor fields and publication in their proper scope."""
+        client = APIClient()
+        base = "/api/goldfren/v2/"
+        vehicles = base + "vozidla/admin/"
+        data = {"kategorie_kod": "motocykly", "page_size": 1, "ordering": "-kod"}
+        self.assertEqual(client.get(vehicles, data).status_code, 401)
+        self.assertEqual(client.get(vehicles + "1/").status_code, 401)
+        external = User.objects.create_user(username="vehicle-external")
+        external.groups.add(Group.objects.get(name="External"))
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(external)}")
+        self.assertEqual(client.get(vehicles, data).status_code, 403)
+        self.assertEqual(client.get(vehicles + "1/").status_code, 403)
+        self.assertEqual(client.get(vehicles + "export/", data).status_code, 403)
+
+        editor = User.objects.create_user(username="vehicle-editor")
+        editor.groups.add(Group.objects.get(name="Internal"))
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(editor)}")
+        filters = [["model", "a"], ["model", "c"], ["vyrobce", "test"]]
+        data["grid_filters"] = json.dumps(filters)
+        page = client.get(vehicles, data)
+        self.assertEqual(page.status_code, 200)
+        page = page.json()
+        self.assertEqual(page["count"], 2)
+        self.assertEqual(page["data"][0]["row_id"], "vozidlo:3")
+        self.assertFalse(page["data"][0]["publikovat"])
+        self.assertEqual(client.get(vehicles, {**data, "page": 2}).json()["data"][0]["kod"], 1)
+        self.assertEqual(client.get(vehicles, {**data, "grid_filters": '[["unknown","A"]]'}).status_code, 400)
+        self.assertEqual(client.get(vehicles, {**data, "grid_filters": '[["all",{}]]'}).status_code, 400)
+        exported = client.get(vehicles + "export/", {**data, "scope": "all"})
+        self.assertEqual(exported.status_code, 200)
+        rows = list(csv.DictReader(StringIO(b"".join(exported.streaming_content).decode("utf-8-sig"))))
+        self.assertEqual([row["row_id"] for row in rows], ["vozidlo:3", "vozidlo:1"])
+
+        payload = {
+            "kategorie": 1, "subkategorie": 1, "vyrobce": 1, "typ": "New test vehicle",
+            "oznaceni": "", "poznamka": "Private vehicle note", "rok_od": 2020, "rok_do": None,
+            "vykon": None, "objem": 250, "publikovat": False,
+        }
+        created = client.post(base + "vozidla/create", payload, format="json")
+        self.assertEqual(created.status_code, 201)
+        vehicle_id = created.json()["id"]
+        detail = client.get(f"{vehicles}{vehicle_id}/").json()
+        self.assertIsNone(detail["rok_do"])
+        self.assertEqual(detail["poznamka"], payload["poznamka"])
+        self.assertFalse(detail["publikovat"])
+        update = client.put(f"{base}vozidla/update/{vehicle_id}", {
+            **detail, "typ": "Edited test vehicle", "publikovat": True,
+        }, format="json")
+        self.assertEqual(update.status_code, 200)
+        detail = client.get(f"{vehicles}{vehicle_id}/").json()
+        self.assertIsNone(detail["rok_do"])
+        self.assertEqual(detail["poznamka"], payload["poznamka"])
+        self.assertTrue(detail["publikovat"])
+        client.credentials()
+        public = client.get(base + "vozidla/filter/", {"search": "Edited test vehicle"}).json()
+        self.assertEqual(public["data"][0]["kod"], vehicle_id)
+        self.assertNotIn("poznamka", public["data"][0])
+
+    def test_admin_product_pages_filters_and_full_record_fields(self):
+        """Page internal rows and load the raw pad or base disc only when editing."""
+        base = "/api/goldfren/v2/"
+        client = APIClient()
+        self.assertEqual(client.get(base + "desticky/admin/1/").status_code, 401)
+        external = User.objects.create_user(username="admin-grid-external")
+        external.groups.add(Group.objects.get(name="External"))
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(external)}")
+        self.assertEqual(client.get(base + "desticky/admin/").status_code, 403)
+        staff = User.objects.create_user(username="admin-grid-internal")
+        staff.groups.add(Group.objects.get(name="Internal"))
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(staff)}")
+        for category in ("adaptery", "brzdice", "desticky", "kotouce", "hadicky", "pumpy", "prislusenstvi"):
+            with self.subTest(category=category):
+                self.assertEqual(client.get(base + f"{category}/admin/").status_code, 200)
+
+        with catalog_cursor() as cursor:
+            cursor.execute("UPDATE d_desticka SET izolator_b_matrice = 'Preserve this value' WHERE kod = 1")
+        endpoint = base + "desticky/admin/"
+        params = {
+            "grid_filters": json.dumps([["cislo_dilu", "a1"], ["cislo_dilu", "a2"], ["material", "m"]]),
+            "ordering": "-cislo_dilu", "page_size": 1,
+        }
+        first = client.get(endpoint, params).json()
+        self.assertEqual((first["count"], first["data"][0]["cislo_dilu"]), (2, "A2"))
+        self.assertNotIn("izolator_b_matrice", first["data"][0])
+        self.assertEqual(client.get(endpoint, {**params, "page": 2}).json()["data"][0]["cislo_dilu"], "A1")
+        self.assertEqual(client.get(endpoint + "1/").json()["izolator_b_matrice"], "Preserve this value")
+        self.assertEqual(client.get(base + "kotouce/admin/1/").json()["cislo_dilu"], "D1")
+        self.assertEqual(client.get(base + "kotouce/admin/", {
+            "grid_filters": '[["publikovat","false"]]',
+        }).json()["count"], 3)
+        invalid = client.get(endpoint, {"grid_filters": '[["izolator_b_matrice","private"]]'})
+        self.assertEqual(invalid.status_code, 400)
+        exported = client.get(endpoint + "export/", {**params, "scope": "all"})
+        self.assertEqual(exported.status_code, 200)
+        rows = list(csv.DictReader(StringIO(b"".join(exported.streaming_content).decode("utf-8-sig"))))
+        self.assertEqual([row["cislo_dilu"] for row in rows], ["A2", "A1"])
+
+    def test_versioned_manufacturer_admin_and_reporting_contracts(self):
+        """Keep manufacturer update dates and the existing published grouped report."""
+        base = "/api/goldfren/v2/"
+        client = APIClient()
+        report = base + "sortiment/desticky/"
+        self.assertEqual(client.get(report, {"vyrobce_kod": 1}).status_code, 401)
+        staff = User.objects.create_user(username="manufacturer-report-internal")
+        staff.groups.add(Group.objects.get(name="Internal"))
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(staff)}")
+        with catalog_cursor() as cursor:
+            cursor.execute("UPDATE d_vyrobce SET aktualizovano = '2026-07-04 10:00:00' WHERE kod = 1")
+            cursor.execute("INSERT INTO c_vozidlo_desticka (vozidlo, desticka, pozice) VALUES (1, 1, 2)")
+            cursor.execute("INSERT INTO c_vozidlo_kotouc (vozidlo, kotouc, pozice) VALUES (1, 1, 1)")
+        manufacturers = client.get(base + "vozidla/vyrobce/admin/", {
+            "grid_filters": '[["aktualizovano","2026-07-04"],["kategorie_nazev","Motocykly"]]',
+        }).json()
+        self.assertEqual(manufacturers["count"], 1)
+        self.assertIn("aktualizovano", manufacturers["data"][0])
+        self.assertNotIn("aktualizovano", client.get(base + "vozidla/vyrobce/").json()["data"][0])
+        for category in ("adaptery", "brzdice", "desticky", "kotouce", "hadicky", "pumpy", "prislusenstvi"):
+            with self.subTest(category=category):
+                self.assertEqual(client.get(base + f"sortiment/{category}/", {"vyrobce_kod": 1}).status_code, 200)
+        page = client.get(report, {"vyrobce_kod": 1, "page_size": 1, "ordering": "oznaceni_vozidla"}).json()
+        self.assertEqual(page["count"], 2)
+        row = page["data"][0]
+        self.assertEqual((row["cislo_dilu"], row["pozice"], row["material_text"]), ("A1", "Front, Rear", "M"))
+        self.assertNotEqual(row["row_id"], client.get(report, {
+            "vyrobce_kod": 1, "page_size": 1, "ordering": "oznaceni_vozidla", "page": 2,
+        }).json()["data"][0]["row_id"])
+        discs = client.get(base + "sortiment/kotouce/", {"vyrobce_kod": 1}).json()["data"]
+        self.assertEqual({row["cislo_dilu"]: row["varianta_kod"] for row in discs}, {"D1": None, "D1-1": 1})
+
+    def test_assignment_board_pages_work_for_unpublished_vehicles(self):
+        """List only published product candidates while editing an unpublished vehicle."""
+        base = "/api/goldfren/v2/vozidla/sortiment/"
+        client = APIClient()
+        available = base + "available/3/type/adaptery/"
+        assigned = base + "assaigned/3/type/adaptery/"
+        self.assertEqual(client.get(available).status_code, 401)
+        staff = User.objects.create_user(username="assignment-editor")
+        staff.groups.add(Group.objects.get(name="Internal"))
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(staff)}")
+        with catalog_cursor() as cursor:
+            cursor.execute("INSERT INTO c_sortiment (kod, nazev, image_categories) VALUES (6, 'Adaptér', '')")
+            cursor.execute("UPDATE c_pozice SET sortiment = 6 WHERE kod IN (1, 2)")
+            cursor.execute("""UPDATE d_adapter SET sortiment = 6, cislo_dilu = CONCAT('Adapter ', kod),
+                              publikovat = (kod = 1)""")
+            cursor.execute("INSERT INTO c_vozidlo_adapter (vozidlo, adapter, pozice) VALUES (3, 1, 1)")
+        self.assertEqual([(row["kod"], row["pozice"]) for row in client.get(available).json()["data"]], [(1, 2)])
+        self.assertEqual([(row["kod"], row["pozice"]) for row in client.get(assigned).json()["data"]], [(1, 1)])
+
+    def test_public_grid_data_preserves_product_positions_and_compatibility(self):
+        """Keep the rendered position labels while paging published public records."""
+        client = APIClient()
+        base = "/api/goldfren/v2/"
+        with catalog_cursor() as cursor:
+            cursor.execute("INSERT INTO c_vozidlo_desticka (vozidlo, desticka, pozice) VALUES (1, 1, 2)")
+        products = client.get(base + "desticky/filter/", {"cislo_dilu": "A1", "page_size": 1})
+        self.assertEqual(products.status_code, 200)
+        page = products.json()
+        self.assertEqual(page["count"], 1)
+        self.assertEqual(page["data"][0]["pozice"], "Front, Rear")
+        fitments = client.get(base + "desticky/1/compatibility/", {"page_size": 1, "ordering": "model"})
+        self.assertEqual(fitments.status_code, 200)
+        page = fitments.json()
+        self.assertEqual(page["count"], 2)
+        self.assertEqual(page["data"][0]["row_id"], "compatibility:desticky:1:1")
+        self.assertEqual(page["data"][0]["pozice_nazev"], "Front, Rear")
 
     def test_csv_page_all_and_selected_modes_share_the_grid_visibility_and_filters(self):
         """Verify public export denial, page parity, selected IDs and spreadsheet text handling."""

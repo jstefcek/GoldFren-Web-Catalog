@@ -1,6 +1,6 @@
 import { SelectValueConfig } from "../ColumnConfigs/EditDialog_Config";
 
-const serverUrl = import.meta.env.VITE_API_URL;
+const serverUrl = import.meta.env.VITE_API_URL || window.location.origin;
 
 export const dialogColumnsConfig = {
     // Configuration for the dialog columns
@@ -8,13 +8,12 @@ export const dialogColumnsConfig = {
     users: {
         addEndpoint: () => `${serverUrl}/api/goldfren/v2/users/register/`,
         fields: [
-            {key: "username", label: "Uživatelské jméno", placeholder: "", type: "input", editable: false, show: true, dataType: "string", },
+            {key: "username", label: "Uživatelské jméno", placeholder: "", type: "input", editable: true, show: true, dataType: "string", required: true},
             {key: "first_name", label: "Křestní jméno", placeholder: "Zadejte křestní jméno", type: "input", editable: true, show: true, dataType: "string", required: true },
             {key: "last_name", label: "Přijmení", placeholder: "Zadejte přijmení", type: "input", editable: true, show: true, dataType: "string", required: true },
             {key: "email", label: "E-mail", placeholder: "Zadejte e-mail", type: "input", editable: true, show: true, dataType: "string", required: true },
             {key: "password", label: "Heslo", placeholder: "Zadejte heslo", type: "password", editable: true, show: true, dataType: "string", required: true },
             {key: "is_staff", label: "Administrátorská práva", type: "button", buttonValue: { true: "Ano", false: "Ne" }, editable: false, show: true, dataType: "boolean", },
-            {key: "is_valid", label: "Status účtu", type: "button", buttonValue: { true: "Aktivní", false: "Deaktivován" }, editable: true, show: true, dataType: "boolean", },
         ],
     },
 
@@ -190,7 +189,7 @@ export const dialogColumnsConfig = {
           {key: "nazev_modelu", label: "Model vozidla", placeholder: "Model vozidla", type: "input", editable: false, show: true, dataType: "string", },
           {key: "kategorie", label: "Kategorie vozidla", placeholder: "Vyberte kategorii vozidla", value: SelectValueConfig.kategorie_vozidel, type: "select", editable: true, show: true, dataType: "string", required: true },
           {key: "subkategorie", label: "Subkategorie vozidla", placeholder: "Zadejte subkategorii vozidla", value: SelectValueConfig.subkategorie_vozidel, type: "select", editable: true, show: true, dataType: "string", required: true },
-          {key: "vyrobce", label: "Výrobce vozidla", placeholder: "Zadejte výrobce vozidla", value: SelectValueConfig.vyrobce, type: "select", editable: true, show: true, dataType: "string", required: true },
+          {key: "vyrobce", label: "Výrobce vozidla", placeholder: "Zadejte výrobce vozidla", type: "select", editable: true, show: true, dataType: "string", required: true },
           {key: "typ", label: "Model vozidla", placeholder: "Zadejte model vozidla", type: "input", editable: true, show: true, dataType: "string", required: true },
           {key: "oznaceni", label: "Speciální označení vozidla", placeholder: "Zadejte označení vozidla", type: "textarea", editable: true, show: true, dataType: "string" },
           {key: "poznamka", label: "Poznámka", placeholder: "Zadejte poznámku k vozidlu", type: "textarea", editable: true, show: true, dataType: "string", },

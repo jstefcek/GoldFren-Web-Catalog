@@ -5,6 +5,7 @@ import { EXCEL_COLUMN_CONFIG } from "../../config/export_excel_config";
 export async function ExportToCSV({
   data,
   category = null,
+  columns: exportColumns,
   t = (x) => x,
   fileName = "exported_data",
   onStart,
@@ -22,15 +23,15 @@ export async function ExportToCSV({
     // Single page export - flat data only
     if (Array.isArray(data)) {
       const configKey = category ? `${category}` : null;
-      const config = configKey ? EXCEL_COLUMN_CONFIG[configKey] : null;
+      const columns = exportColumns ?? EXCEL_COLUMN_CONFIG[configKey]?.columns;
 
-      if (!config) {
+      if (!columns) {
         console.warn(`No column config found for category: ${configKey}`);
         throw new Error(`No column config found for category: ${configKey}`);
       }
 
       // Pass translation function to generateCSVContent
-      const csvContent = generateCSVContent(data, config.columns, t);
+      const csvContent = generateCSVContent(data, columns, t);
       
       // Optionally translate the file name if it's a translation key
       const translatedFileName = t(fileName) || fileName;
@@ -76,7 +77,10 @@ function escapeCSVField(field) {
     return '';
   }
   
-  const stringField = String(field);
+  // Protect text cells from spreadsheet formula interpretation.
+  const text = String(field);
+  const formula = typeof field === "string" && (/^[\t\r\n]/.test(text) || /^[=+\-@＝＋－＠]/.test(text.trimStart()));
+  const stringField = formula ? "'" + text : text;
   
   // If field contains comma, newline, or quote, wrap in quotes and escape quotes
   if (stringField.includes(',') || stringField.includes('\n') || stringField.includes('"')) {

@@ -1,6 +1,5 @@
 import { isFileObject } from "../utils/utils";
-
-const serverUrl = import.meta.env.VITE_API_URL;
+import { apiUrl, catalogApi } from "../services/apiClient";
 
 export async function uploadImage(file, sortiment, file_type, componentId, access_token) {
   // Skip if no file
@@ -14,7 +13,7 @@ export async function uploadImage(file, sortiment, file_type, componentId, acces
   formData.append('file_object', file);
 
   // Send request with data
-  const response = await fetch(`${serverUrl}/api/goldfren/v2/image/`, {
+  const response = await fetch(apiUrl(catalogApi("image/")), {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${access_token}`,

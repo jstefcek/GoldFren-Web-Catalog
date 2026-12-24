@@ -17,6 +17,7 @@ i18n
   .use(initReactI18next)
   .init({
     fallbackLng: 'cs',
+    fallbackNS: 'translation',
     debug: false,
     interpolation: { escapeValue: false },
     resources

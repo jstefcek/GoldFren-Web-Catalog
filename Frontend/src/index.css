@@ -4,6 +4,19 @@
 @tailwind components;
 @tailwind utilities;
 
+body:has([data-admin-shell]) .rcm-floating-button {
+  left: auto;
+  right: 1.5rem;
+  z-index: 40;
+}
+
+body:has([data-public-shell]) .rcm-floating-button {
+  left: auto;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 39;
+}
+
 @layer components {
   .page-container {
     @apply max-w-5xl mx-auto px-4 py-10;

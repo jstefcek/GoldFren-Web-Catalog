@@ -1,311 +1,215 @@
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useMemo, useState } from "react";
+import { isCancelledError, useQueryClient } from "@tanstack/react-query";
+import { Factory, FileSpreadsheet, LoaderCircle, PackageSearch, Search, SearchX, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import DataGrid from "../DataGrid/DataGrid";
-import AlertDialog from "../ui/Custom_AlertDialog";
-import { CustomSelect } from "../SearchForm/ui/CustomSelect";
-import { FileSpreadsheet, Search } from "lucide-react";
+import { useAuth } from "../../services/authContext";
+import { catalogApi, retryRead } from "../../services/apiClient";
+import { useAdminCatalogRead } from "../../hooks/UseAdminCatalogQuery";
+import { addMediaUrls, readCatalogCollection, readCatalogPage } from "../../hooks/UseCatalogQuery";
 import { ExportToExcel } from "../../utils/ExportFunctions/ExportExcel";
+import { RequestError, RouteLoading } from "../../utils/RouteState";
+import { AdminPage, AdminPageHeading } from "./AdminPage";
+import CatalogGrid from "../DataGrid/shared/CatalogGrid";
+import { CustomSelect } from "../SearchForm/ui/CustomSelect";
+import { Button } from "../ui/shadcn/button";
+import { Card } from "../ui/shadcn/card";
 
-const serverUrl = import.meta.env.VITE_API_URL;
+const categories = ["adaptery", "desticky", "brzdice", "kotouce", "hadicky", "pumpy", "prislusenstvi"];
+const manufacturerTypes = ["motorbike", "car", "bike", "plane", "industry", "kart"];
+const messages = "admin.sortiment_vyrobce.";
+const scope = ["manufacturer-report"];
+const reportPath = (category) => catalogApi(`sortiment/${category}/`);
+const mediaMappers = Object.fromEntries(["brzdice", "pumpy", "prislusenstvi"].map(
+  (category) => [category, (rows) => rows.map((row) => addMediaUrls(row, category))],
+));
 
-export default function VyrobceSortimentDetail() {
-  const { t } = useTranslation();
+// Check which category tables have matches without loading the complete report.
+async function readReportCategories(_path, { params, signal, token }) {
+  const totals = await Promise.all(categories.map(async (category) => {
+    const { count } = await readCatalogPage(reportPath(category), { params: { ...params, page_size: 1 }, signal, token });
+    return [category, count];
+  }));
+  return totals.filter(([, count]) => count > 0);
+}
 
-  // Refs & UI state
-  const titleRef = useRef(null);
-  const [isDataReady, setIsDataReady] = useState(false);
-  const [alertData, setAlertData] = useState(null);
-
-  // Manufacturers
-  const [manufacturers, setManufacturers] = useState([]);
-  const [loadingManufacturers, setLoadingManufacturers] = useState(false);
-
-  // Selection + search
-  const [selectedMfr, setSelectedMfr] = useState(null); 
-  const [searching, setSearching] = useState(false);
-  const [exporting, setExporting] = useState(false);
-
-  // API data
-  const [sortimentData, setSortimentData] = useState(null);
-
-  // Load manufacturers on mount
-  useEffect(() => {
-    let ignore = false;
-    const controller = new AbortController();
-
-    (async () => {
-      try {
-        setLoadingManufacturers(true);
-        const res = await fetch(
-          `${serverUrl}/api/goldfren/internal/vozidla/vyrobce`,
-          { signal: controller.signal }
-        );
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const json = await res.json();
-        const opts = (json || []).map((x) => ({
-          value: String(x.kod),
-          label: x.nazev,
-        }));
-        if (!ignore) setManufacturers(opts);
-      } catch (e) {
-        if (!ignore && e.name !== "AbortError") {
-          setAlertData({
-            title: "Chyba",
-            message: e.message || "Nepodařilo se načíst výrobce.",
-            type: "error",
-            duration: 6,
-            onClose: () => setAlertData(null),
-          });
-        }
-      } finally {
-        if (!ignore) setLoadingManufacturers(false);
-      }
-    })();
-
-    return () => {
-      ignore = true;
-      controller.abort();
-    };
-  }, []);
-
-  // Search sortiment for vyrobce
-  const handleSearch = useCallback(async () => {
-    const vyrobce_kod = selectedMfr?.value;
-    if (!vyrobce_kod) {
-      setAlertData({
-        title: "Upozornění",
-        message: "Vyberte prosím výrobce.",
-        type: "warning",
-        duration: 4,
-        onClose: () => setAlertData(null),
-      });
-      return;
-    }
-
-    const url = `${serverUrl}/api/goldfren/internal/sortiment?vyrobce_kod=${encodeURIComponent(
-      vyrobce_kod
-    )}`;
-
-    try {
-      setSearching(true);
-      setIsDataReady(false);
-
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-      const json = await res.json();
-      setSortimentData(json);
-    } catch (e) {
-      setSortimentData(null);
-      setAlertData({
-        title: "Chyba",
-        message: e.message || "Vyhledávání selhalo.",
-        type: "error",
-        duration: 6,
-        onClose: () => setAlertData(null),
-      });
-    } finally {
-      setSearching(false);
-    }
-  }, [selectedMfr]);
-
-  // Normalize categories
-  const normalized = useMemo(() => {
-    if (!sortimentData) return null;
-    const categories = [
-      "adaptery",
-      "desticky",
-      "brzdice",
-      "kotouce",
-      "hadicky",
-      "pumpy",
-      "prislusenstvi",
-    ];
-    const out = {};
-    for (const c of categories) {
-      const node = sortimentData[c];
-      if (node && Array.isArray(node.items)) {
-        out[c] = { count: node.count ?? node.items.length, items: node.items };
-      } else if (Array.isArray(node)) {
-        out[c] = { count: node.length, items: node };
-      } else {
-        out[c] = { count: 0, items: [] };
-      }
-    }
-    return out;
-  }, [sortimentData]);
-
-  // Build absolute image/vector URLs
-  const transformedSortimentData = useMemo(() => {
-    if (!normalized) return null;
-    return Object.fromEntries(
-      Object.entries(normalized).map(([key, categoryData]) => [
-        key,
-        {
-          ...categoryData,
-          items: categoryData.items.map((item) => ({
-            ...item,
-          })),
-        },
-      ])
-    );
-  }, [normalized]);
-
-  // Scroll on ready
-  useEffect(() => {
-    if (!transformedSortimentData) return;
-    const hasItems = Object.values(transformedSortimentData).some(
-      (c) => c.items.length > 0
-    );
-    setIsDataReady(true);
-    if (hasItems && titleRef.current) {
-      const headerOffset = 80;
-      const elementPosition = titleRef.current.getBoundingClientRect().top;
-      const offsetPosition =
-        elementPosition + window.pageYOffset - headerOffset;
-      window.scrollTo({ top: offsetPosition, behavior: "smooth" });
-    }
-  }, [transformedSortimentData]);
-
-  // Derived flags
-  const hasAnyResults =
-    !!transformedSortimentData &&
-    Object.values(transformedSortimentData).some((c) => c.items?.length > 0);
-
-  // Export to Excel
-  const handleExport = useCallback(async () => {
-    if (!transformedSortimentData) return;
-
-    await ExportToExcel({
-      data: transformedSortimentData,
-      t,
-      fileName: `goldfren_${selectedMfr?.label || "export"}`,
-      onStart: () => setExporting(true),
-      onFinish: () => setExporting(false),
-      onError: (err) => {
-        setExporting(false);
-        setAlertData({
-          title: "Export selhal",
-          message: err?.message || "Nepodařilo se vytvořit Excel soubor.",
-          type: "error",
-          duration: 7,
-          onClose: () => setAlertData(null),
-        });
-      }
-    });
-  }, [transformedSortimentData, selectedMfr, t]);
+function ManufacturerResults({ summaries, manufacturer, params, exporting, disabled, exportError, onExport }) {
+  const { t, i18n } = useTranslation(["admin", "translation"]);
+  const [selectedCategory, setSelectedCategory] = useState(null);
+  const [visited, setVisited] = useState([]);
+  const active = summaries.some(([category]) => category === selectedCategory) ? selectedCategory : summaries[0][0];
+  const number = new Intl.NumberFormat(i18n.resolvedLanguage);
+  const total = summaries.reduce((sum, [, count]) => sum + count, 0);
 
   return (
-    <div className="min-h-auto px-4 sm:px-6 lg:px-8 bg-gray-50 relative">
-      <div className="max-w-auto mx-auto mt-4">
-        {/* Title */}
-        <h2 className="text-3xl font-bold text-gray-900" ref={titleRef}>
-          {t("admin.sortiment_vyrobce.page_title")}
-        </h2>
-
-        {/* Search component and button to search */}
-        <div className="mt-2 mb-4 grid gap-3 md:grid-cols-[1fr_auto]">
-          <div>
-            <CustomSelect
-              label="admin.sortiment_vyrobce.select_text"
-              name="vyrobce"
-              value={selectedMfr}
-              onChange={(e) => setSelectedMfr(e.target.value)}
-              options={manufacturers}
-              optional={false}
-              placeholder="admin.sortiment_vyrobce.select_text_placeholder"
-              disabled={loadingManufacturers}
-            />
+    <section aria-labelledby="manufacturer-results" className="space-y-4">
+      <Card className="overflow-hidden">
+        <header className="flex flex-wrap items-start justify-between gap-3 px-4 py-4 sm:px-5">
+          <div className="min-w-0">
+            <h2 id="manufacturer-results" className="wrap-anywhere text-lg font-semibold text-gray-950">{manufacturer.label}</h2>
+            <p className="mt-1 text-sm text-gray-600">{t(messages + "fitment_count", { count: total, total: number.format(total) })}</p>
           </div>
-
-          <button
-            onClick={handleSearch}
-            disabled={!selectedMfr || searching}
-            className="ml-4 px-12 py-4 bg-red-700 text-white inline-flex items-center gap-2 font-bold rounded-md cursor-pointer hover:bg-red-800 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 disabled:bg-red-600"
-          >
-            <Search className="w-4 h-4 sm:w-6 sm:h-6" /> {t("admin.sortiment_vyrobce.search_text")}
-          </button>
+          <Button variant="outline" type="button" disabled={disabled || exporting} onClick={onExport}>
+            {exporting ? <LoaderCircle aria-hidden="true" className="motion-safe:animate-spin" /> : <FileSpreadsheet aria-hidden="true" />}
+            {t(messages + (exporting ? "exporting_text" : "export_button_text"))}
+          </Button>
+        </header>
+        {exportError && <p role="alert" className="px-4 pb-3 text-sm text-red-800 sm:px-5">{t("datagrid.export_failed")}</p>}
+        <div role="group" aria-label={t(messages + "category_filter")} className="flex flex-wrap gap-2 border-t border-gray-200 bg-gray-50 px-4 py-3 sm:px-5">
+          {summaries.map(([category, count]) => (
+            <Button
+              key={category}
+              variant="outline"
+              size="sm"
+              aria-pressed={category === active}
+              className="aria-pressed:border-red-200 aria-pressed:bg-red-50 aria-pressed:text-red-800"
+              onClick={() => {
+                setSelectedCategory(category);
+                setVisited((previous) => previous.includes(active) ? previous : [...previous, active]);
+              }}
+            >
+              {t(category)}
+              <span className="rounded bg-gray-100 px-1.5 text-xs tabular-nums text-gray-700">{number.format(count)}</span>
+            </Button>
+          ))}
         </div>
+      </Card>
 
-        {/* Content area with sortiment data */}
-        <div className="mt-2 mb-8">
-          {/* Empty state */}
-          {isDataReady && !searching && !hasAnyResults && (
-            <div className="rounded-xl border bg-white p-6 shadow-sm">
-              <p className="text-gray-700">
-                {selectedMfr
-                  ? "Pro vybraného výrobce nebyly nalezeny žádné položky."
-                  : "Vyberte výrobce a klikněte na Hledat."}
-              </p>
+      {summaries.filter(([category]) => category === active || visited.includes(category)).map(([category]) => (
+        <section key={category} hidden={category !== active} aria-label={t(category)}>
+          <CatalogGrid
+            category={category}
+            apiCategory={category + "_sortiment"}
+            admin={{ path: reportPath(category), params, scope, mapRows: mediaMappers[category] }}
+            exportCategory={category + "_sortiment"}
+            label={t(category)}
+          />
+        </section>
+      ))}
+    </section>
+  );
+}
+
+export default function VyrobceSortimentDetail() {
+  const { t } = useTranslation(["admin", "translation"]);
+  const { userInfo } = useAuth();
+  const queryClient = useQueryClient();
+  const [selected, setSelected] = useState(null);
+  const [submitted, setSubmitted] = useState(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState(false);
+  const params = { vyrobce_kod: submitted?.value };
+  const makerQuery = useAdminCatalogRead(catalogApi("vozidla/vyrobce/"), {
+    scope: [...scope, "options"], read: readCatalogCollection,
+  });
+  const resultQuery = useAdminCatalogRead(catalogApi("sortiment/"), {
+    scope: [...scope, "categories"], params, enabled: Boolean(submitted), read: readReportCategories,
+  });
+  const manufacturers = useMemo(() => {
+    const rows = makerQuery.data ?? [];
+    const duplicates = new Map();
+    for (const { nazev } of rows) {
+      const key = String(nazev ?? "").trim().toLowerCase();
+      duplicates.set(key, (duplicates.get(key) ?? 0) + 1);
+    }
+    return rows.filter(({ nazev }) => nazev).map(({ kod, nazev, kategorie, kategorie_nazev }) => {
+      const type = manufacturerTypes[kategorie - 1];
+      const qualifier = type ? t(`category.${type}`) : kategorie_nazev || kod;
+      const label = duplicates.get(nazev.trim().toLowerCase()) > 1 ? `${nazev} · ${qualifier}` : nazev;
+      return { value: String(kod), label, name: nazev };
+    });
+  }, [makerQuery.data, t]);
+  const summaries = resultQuery.data ?? [];
+  const searching = submitted && resultQuery.isPending;
+
+  // Load every matching row for the existing multi-sheet workbook only on demand.
+  const exportResults = async () => {
+    setExportError(false);
+    setExporting(true);
+    try {
+      const sheets = await queryClient.fetchQuery({
+        queryKey: ["catalog", "private", ...scope, "workbook", userInfo.raw.user.id, params],
+        retry: retryRead,
+        queryFn: async ({ signal }) => Object.fromEntries(await Promise.all(summaries.map(async ([category]) => {
+          const items = await readCatalogCollection(reportPath(category), { params, signal, token: userInfo.access_token });
+          return [category, { items, count: items.length }];
+        }))),
+      });
+      await ExportToExcel({ data: sheets, t, fileName: `goldfren_${submitted.name}`, onError: () => setExportError(true) });
+    } catch (error) {
+      if (!isCancelledError(error)) setExportError(true);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  return (
+    <AdminPage>
+      <AdminPageHeading title={t(messages + "page_title")} description={t(messages + "page_description")} />
+      <Card className="mb-5">
+        <header className="flex items-center gap-3 border-b border-gray-200 px-4 py-4 sm:px-5">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-red-50 text-red-700"><Factory aria-hidden="true" className="size-4" /></span>
+          <h2 className="font-semibold text-gray-950 sm:text-lg">{t(messages + "search_title")}</h2>
+        </header>
+        {makerQuery.isError ? (
+          <RequestError message={t("error.loading_failed")} retryLabel={t("error.retry")} onRetry={() => makerQuery.refetch()} />
+        ) : (
+          <form className="flex flex-col gap-3 px-4 py-4 sm:px-5 md:flex-row md:items-end" onSubmit={(event) => {
+            event.preventDefault();
+            setExportError(false);
+            if (submitted?.value === selected?.value) {
+              queryClient.invalidateQueries({ queryKey: ["catalog", "private", ...scope] });
+            } else if (selected) setSubmitted(selected);
+          }}>
+            <div className="w-full max-w-xl">
+              <CustomSelect
+                label="admin:admin.sortiment_vyrobce.select_text"
+                placeholder="admin:admin.sortiment_vyrobce.select_text_placeholder"
+                name="vyrobce"
+                value={selected}
+                optional
+                onChange={(event) => setSelected(event.target.value)}
+                options={manufacturers}
+                disabled={makerQuery.isPending}
+              />
             </div>
-          )}
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" disabled={!selected || exporting || resultQuery.isFetching}>
+                {resultQuery.isFetching ? <LoaderCircle aria-hidden="true" className="motion-safe:animate-spin" /> : <Search aria-hidden="true" />}
+                {t(messages + "search_text")}
+              </Button>
+              {(selected || submitted) && (
+                <Button variant="ghost" disabled={exporting} onClick={() => {
+                  setSelected(null);
+                  setSubmitted(null);
+                  setExportError(false);
+                }}>
+                  <X aria-hidden="true" />{t(messages + "clear_search")}
+                </Button>
+              )}
+            </div>
+          </form>
+        )}
+      </Card>
 
-          {/* Results */}
-          {isDataReady &&
-            !searching &&
-            transformedSortimentData &&
-            Object.entries(transformedSortimentData).map(
-              ([key, categoryData]) =>
-                categoryData.items.length > 0 && (
-                  <div key={key} className="mb-8">
-                    <h3 className="text-2xl font-semibold capitalize">
-                      {t(key)}
-                    </h3>
-
-                    <div className="mb-4 mt-4">
-                      <DataGrid
-                        category={key}
-                        apiCategory={key + "_sortiment"}
-                        apiData={categoryData.items}
-                      />
-                    </div>
-                  </div>
-                )
-            )}
-        </div>
-      </div>
-
-      {/* Export Button */}
-      {isDataReady && hasAnyResults && !searching && (
-        <button
-          type="button"
-          onClick={handleExport}
-          aria-label="Export"
-          disabled={exporting}
-          className="fixed bottom-8 right-8 z-50 inline-flex items-center gap-2 px-8 py-4 bg-red-700 text-white font-bold rounded-md shadow-2xl hover:bg-red-800 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
-        >
-          {exporting ? (
-            <>
-              <svg
-                className="animate-spin h-5 w-5"
-                viewBox="0 0 24 24"
-                fill="none"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" opacity="0.25" />
-                <path d="M22 12a10 10 0 0 1-10 10" stroke="currentColor" strokeWidth="4" />
-              </svg>
-              {t("admin.sortiment_vyrobce.exporting_text")}
-            </>
-          ) : (
-            <>
-              <FileSpreadsheet className="w-4 h-4 sm:w-6 sm:h-6" />
-              {t("admin.sortiment_vyrobce.export_button_text")}
-            </>
-          )}
-        </button>
-      )}
-
-      {/* Alert dialog */}
-      {alertData && (
-        <AlertDialog
-          title={alertData.title}
-          message={alertData.message}
-          type={alertData.type}
-          duration={alertData.duration}
-          onClose={alertData.onClose}
+      {searching ? <Card><RouteLoading /></Card> : submitted && resultQuery.isError ? (
+        <Card><RequestError message={t("error.loading_failed")} retryLabel={t("error.retry")} onRetry={() => resultQuery.refetch()} /></Card>
+      ) : !summaries.length ? (
+        <Card className="flex min-h-44 flex-col items-center justify-center gap-2 p-6 text-center">
+          {submitted ? <SearchX aria-hidden="true" className="size-7 text-red-700" /> : <PackageSearch aria-hidden="true" className="size-7 text-red-700" />}
+          <p className="text-sm font-medium text-gray-700">{t(messages + (submitted ? "no_results" : "start_search"))}</p>
+        </Card>
+      ) : (
+        <ManufacturerResults
+          key={submitted.value}
+          summaries={summaries}
+          manufacturer={manufacturers.find(({ value }) => value === submitted.value) ?? submitted}
+          params={params}
+          exporting={exporting}
+          disabled={resultQuery.isFetching}
+          exportError={exportError}
+          onExport={exportResults}
         />
       )}
-    </div>
+    </AdminPage>
   );
 }

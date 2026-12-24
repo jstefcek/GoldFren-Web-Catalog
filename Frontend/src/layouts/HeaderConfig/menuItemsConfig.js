@@ -1,22 +1,14 @@
-import { useTranslation } from "react-i18next";
+export const homeLink = { label: "home", path: "/" };
+export const sortimentLink = { label: "sortiment", path: "/sortiment" };
+export const newsLink = { label: "news.title", path: "/novinky" };
+export const contactLink = { label: "kontakt", path: "/contact" };
 
-export function useMenuItemsConfig() {
-  const { t } = useTranslation();
-
-  return [
-    { name: t("home"), path: "/" },
-    {
-      name: t("sortiment"),
-      submenu: [
-        { name: t("adaptery"), path: "/adaptery" },
-        { name: t("brzdice"), path: "/brzdice" },
-        { name: t("desticky"), path: "/desticky" },
-        { name: t("hadicky"), path: "/hadicky" },
-        { name: t("kotouce"), path: "/kotouce" },
-        { name: t("pumpy"), path: "/pumpy" },
-        { name: t("prislusenstvi"), path: "/prislusenstvi" },
-      ],
-    },
-    { name: t("kontakt"), path: "/contact" },
-  ];
-}
+export const productLinks = [
+  { label: "adaptery", path: "/adaptery", icon: "adapter" },
+  { label: "brzdice", path: "/brzdice", icon: "caliper" },
+  { label: "desticky", path: "/desticky", icon: "pad" },
+  { label: "hadicky", path: "/hadicky", icon: "brake_hoses" },
+  { label: "kotouce", path: "/kotouce", icon: "disc" },
+  { label: "pumpy", path: "/pumpy", icon: "brake_pump" },
+  { label: "prislusenstvi", path: "/prislusenstvi", icon: "accessories" },
+];

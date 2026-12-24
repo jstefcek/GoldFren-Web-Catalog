@@ -6,6 +6,7 @@ Allow: /
 
 # Protect sensitive endpoints from crawling.
 Disallow: /admin/
+Disallow: /django-admin/
 Disallow: /dashboard/
 Disallow: /account/
 Disallow: /auth/
@@ -45,6 +46,7 @@ Crawl-delay: 10
 User-agent: Googlebot
 Allow: /
 Disallow: /admin/
+Disallow: /django-admin/
 Disallow: /dashboard/
 Disallow: /account/
 Disallow: /auth/
@@ -60,6 +62,7 @@ Disallow: /internal/
 User-agent: Bingbot
 Allow: /
 Disallow: /admin/
+Disallow: /django-admin/
 Disallow: /dashboard/
 Disallow: /account/
 Disallow: /auth/
@@ -76,6 +79,7 @@ Crawl-delay: 5
 User-agent: Yandex
 Allow: /
 Disallow: /admin/
+Disallow: /django-admin/
 Disallow: /dashboard/
 Disallow: /account/
 Disallow: /auth/
@@ -92,6 +96,7 @@ Crawl-delay: 10
 User-agent: DuckDuckBot
 Allow: /
 Disallow: /admin/
+Disallow: /django-admin/
 Disallow: /dashboard/
 Disallow: /account/
 Disallow: /auth/

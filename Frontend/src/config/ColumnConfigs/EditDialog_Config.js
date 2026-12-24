@@ -1,11 +1,6 @@
-const serverUrl = import.meta.env.VITE_API_URL;
+const serverUrl = import.meta.env.VITE_API_URL || window.location.origin;
 
 export const SelectValueConfig = {
-  // Vyrobce category
-  vyrobce: [
-    {api: `${serverUrl}/api/goldfren/internal/vozidla/vyrobce`, param_key: "kategorie_kod", param_value: "kategorie"},
-  ],
-
   // Vehicle categorie
   kategorie_vozidel: [
     {id: 1, label: "Motocykly", value: 1},
@@ -314,7 +309,7 @@ export const dialogColumnsConfig = {
       {key: "nazev_modelu", label: "Model vozidla", type: "input", editable: false, show: true, dataType: "string", },
       {key: "kategorie", label: "Kategorie vozidla", placeholder: "Vyberte kategorii vozidla", value: SelectValueConfig.kategorie_vozidel, type: "select", editable: false, show: true, dataType: "string", required: true},
       {key: "subkategorie", label: "Subkategorie vozidla", placeholder: "Zadejte subkategorii vozidla", value: SelectValueConfig.subkategorie_vozidel, type: "select", editable: true, show: true, dataType: "string", required: true},
-      {key: "vyrobce", label: "Výrobce vozidla", placeholder: "Zadejte výrobce vozidla", value: SelectValueConfig.vyrobce, type: "select", editable: true, show: true, dataType: "string", required: true},
+      {key: "vyrobce", label: "Výrobce vozidla", placeholder: "Zadejte výrobce vozidla", type: "select", editable: true, show: true, dataType: "string", required: true},
       {key: "typ", label: "Model vozidla", placeholder: "Zadejte model vozidla", type: "input", editable: true, show: true, dataType: "string", required: true},
       {key: "oznaceni", label: "Speciální označení vozidla", placeholder: "Zadejte označení vozidla", type: "textarea", editable: true, show: true, dataType: "string", },
       {key: "poznamka", label: "Poznámka", placeholder: "Zadejte poznámku k vozidlu", type: "textarea", editable: true, show: true, dataType: "string", },
@@ -331,8 +326,6 @@ export const dialogColumnsConfig = {
   vozidlo_sortiment: {
     primaryKey: "kod",
     editEndpoint: (kod) => `${serverUrl}/api/goldfren/v2/vozidla/sortiment/update/${kod}`,
-    currentEndpoint: (kod, key) => `${serverUrl}/api/goldfren/internal/vozidla/sortiment/assaigned/${kod}/type/${key}`,
-    availableEndpoint: (kod, key) => `${serverUrl}/api/goldfren/internal/vozidla/sortiment/available/${kod}/type/${key}`,
     fields: [
       {key: "adaptery", label: "Adaptéry", type: "setup_board", editable: true, show: true, dataType: "object", boardLabels: {   assigned: "Již přiřazené položky",   changes: "Připravené změny",   available: "Dostupné položky", }, buildInitial: buildSortimentBoard, required: false },
       {key: "brzdice", label: "Brzdiče", type: "setup_board", editable: true, show: true, dataType: "object", boardLabels: {   assigned: "Již přiřazené položky",   changes: "Připravené změny",   available: "Dostupné položky", }, buildInitial: buildSortimentBoard, required: false },

@@ -14,6 +14,6 @@ export const getErrorMessage = (err, t) => {
 };
 
 export const getRateLimitErrorMessage = (remainingTime, t) => {
-  return t("login_screen.rate_limit_error", { minutes: remainingTime }) || 
+  return t("login_screen.rate_limit_error", { count: remainingTime, minutes: remainingTime }) ||
     `Too many failed attempts. Please try again in ${remainingTime} minutes.`;
 };

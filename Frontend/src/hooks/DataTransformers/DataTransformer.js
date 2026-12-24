@@ -1,4 +1,4 @@
-const serverUrl = import.meta.env.VITE_API_URL;
+const serverUrl = import.meta.env.VITE_API_URL || window.location.origin;
 
 export const dataTransformers = {
     // Adaptery transformed data
@@ -295,7 +295,7 @@ export const dataTransformers = {
           ...data,
           id: data.kod,
           obrazek: data.obrazek ? `${serverUrl}/GoldFren_Media/hadicky/image/` + data.obrazek : null,
-          vektor: data.vektor ? `${serverUrl}/GoldFren_Media/hadicyk/vector/` + data.vektor : null,
+          vektor: data.vektor ? `${serverUrl}/GoldFren_Media/hadicky/vector/` + data.vektor : null,
           cislo_dilu: data.cislo_dilu,
           poznamka: data.poznamka,
         };

@@ -1,63 +1,38 @@
 import { useEffect, useState } from "react";
 import { Car, Bike, Plane, AlertCircle, Loader2 } from "lucide-react";
-import { fetchData } from "../../hooks/Data_APIHook";
+import { useParams } from "react-router-dom";
+import { useProductDetail } from "../../hooks/UseCatalogQuery";
+import { catalogApi } from "../../services/apiClient";
 import { useTranslation } from "react-i18next";
 import { NavigationStrip } from "../ui/Custom_NavigationStrip";
-import DataGrid from "../DataGrid/DataGrid";
+import PublicDataGrid from "../DataGrid/public/PublicDataGrid";
 import DetailImage from "../ui/Custom_DetailImage";
 import { trackSortimentItemView } from '../../utils/GoogleAnalytics';
-const serverUrl = import.meta.env.VITE_API_URL;
 
 export default function BrakePadDetail({ category = "", apiUrl = null }) {
   // Get the ID from the URL
-  const id = window.location.pathname.split("/").pop();
+  const { id } = useParams();
 
   // Validate that ID is a number
-  const isValidId = !isNaN(id) && id.trim() !== "";
+  const productId = Number(id);
+  const isValidId = /^\d+$/.test(id || "") && productId > 0 && productId <= 2 ** 31 - 1;
 
   // Track if ID of item is valid
-  if (isValidId) {
+  useEffect(() => {
+    if (!isValidId) return;
     const Category = "Kotouce";
     trackSortimentItemView({ Category, id });
-  }
+  }, [apiUrl, id, isValidId]);
 
   // State for controlling vehicle compatibility loading
   const [showVehicles, setShowVehicles] = useState(false);
-  const [kotoucData, setKotoucData] = useState({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
   const { t } = useTranslation();
 
   // Call API to get data
-  useEffect(() => {
-    const loadData = async () => {
-      if (!isValidId) {
-        setError("Invalid product ID");
-        setLoading(false);
-        return;
-      }
-
-      setLoading(true);
-      try {
-        const result = await fetchData(category, apiUrl + id);
-        console.log("API Result:", result);
-        setKotoucData(result || {});
-        setLoading(false);
-      } catch (error) {
-        console.error("Error loading data:", error);
-        setError(t("error.loading_failed") || "Failed to load data");
-        setKotoucData({});
-        setLoading(false);
-      }
-    };
-
-    if (category && apiUrl) {
-      loadData();
-    } else {
-      setLoading(false);
-      setError(t("error.missing_parameters") || "Missing required parameters");
-    }
-  }, [category, apiUrl, id, isValidId, t]);
+  const path = category && apiUrl && isValidId ? apiUrl + productId : null;
+  const { data: kotoucData, isPending, isError, refetch } = useProductDetail(path, category);
+  const loading = path && isPending;
+  const error = isError ? t("error.loading_failed") : !path && t("error.invalid_id");
 
   // Helper function to safely display data with fallbacks
   const displayData = (data, fallback = "-") => {
@@ -89,6 +64,11 @@ export default function BrakePadDetail({ category = "", apiUrl = null }) {
             <p className="text-red-600">
               {error || t("error.invalid_id") || "Invalid product ID"}
             </p>
+            {isError && (
+              <button type="button" className="mt-3 rounded border border-red-500 px-4 py-2 hover:bg-red-100" onClick={() => refetch()}>
+                {t("error.retry")}
+              </button>
+            )}
             <button
               onClick={() => window.history.back()}
               className="mt-4 bg-red-600 hover:bg-red-700 text-white py-2 px-4 rounded-md transition-colors"
@@ -123,7 +103,7 @@ export default function BrakePadDetail({ category = "", apiUrl = null }) {
             {/* Image */}
             <DetailImage
               title={t("datagrid.picture")}
-              imageUrl={kotoucData.image}
+              imageUrl={kotoucData.obrazek}
               altText={`Brake disc image for ${displayData(
                 kotoucData.cislo_dilu
               )}`}
@@ -178,7 +158,7 @@ export default function BrakePadDetail({ category = "", apiUrl = null }) {
               <div>
                 <h3 className="text-lg font-medium mb-2">Braking</h3>
                 <p className="text-gray-700">
-                  {displayData(kotoucData.konkurence_branking)}
+                  {displayData(kotoucData.konkurence_braking)}
                 </p>
               </div>
 
@@ -265,9 +245,9 @@ export default function BrakePadDetail({ category = "", apiUrl = null }) {
 
         {showVehicles ? (
           <div className="mt-4">
-            <DataGrid
-              category="brzdic_vozidla"
-              apiUrl={`${serverUrl}/api/goldfren/internal/kotouce/vozidla?limit=0&kotouc_id=${kotoucData.id}`}
+            <PublicDataGrid
+              category="kotouc_vozidla"
+              catalogPath={catalogApi(`kotouce/${kotoucData.id}/compatibility/`)}
             />
           </div>
         ) : (

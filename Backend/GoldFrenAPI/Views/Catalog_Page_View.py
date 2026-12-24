@@ -6,17 +6,23 @@ from rest_framework.exceptions import MethodNotAllowed, NotAuthenticated, NotFou
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 
-from GoldFrenAPI.Authentication.Account_Queries import accounts_query
+from GoldFrenAPI.Authentication.Account_Queries import ACCOUNT_GRID_FIELDS, accounts_query
 from GoldFrenAPI.Authentication.Auth_Permissions import (
     IsInternalUser, has_account_permission, has_catalog_access, include_unpublished,
 )
+from GoldFrenAPI.Repositories.admin_lists import (
+    MANUFACTURER_GRID_FIELDS, PRODUCT_GRID_FIELDS, REPORT_FIELDS, admin_manufacturers_query,
+    admin_product_detail, admin_products_query, manufacturer_report_query,
+)
 from GoldFrenAPI.Repositories.discs import disc_detail, disc_query
 from GoldFrenAPI.Repositories.products import product_query
-from GoldFrenAPI.Repositories.vehicle_lists import fitments_query, manufacturers_query, vehicles_query
+from GoldFrenAPI.Repositories.vehicle_lists import (
+    ADMIN_VEHICLE_FIELDS, admin_vehicle_detail, admin_vehicles_query, fitments_query, manufacturers_query, vehicles_query,
+)
 from GoldFrenAPI.Repositories.vehicles import PRODUCT_RELATIONS
 from GoldFrenAPI.Serializers.catalog_page import (
-    CatalogIDField, ExportSelectionSerializer, FitmentPageSerializer, ManufacturerPageSerializer,
-    ProductPageSerializer, UserPageSerializer, VehiclePageSerializer,
+    AdminVehiclePageSerializer, CatalogIDField, ExportSelectionSerializer, FitmentPageSerializer, ManufacturerPageSerializer,
+    GridPageSerializer, ProductPageSerializer, UserPageSerializer, VehiclePageSerializer,
 )
 from GoldFrenAPI.Services.catalog_export import csv_download
 from GoldFrenAPI.utils.utils import change_category_label
@@ -28,6 +34,10 @@ VEHICLE_CATEGORY_CODES = {
 }
 LISTINGS = {
     "vozidla": (VehiclePageSerializer, vehicles_query),
+    "admin_vehicles": (AdminVehiclePageSerializer, admin_vehicles_query),
+    "admin_products": (GridPageSerializer, admin_products_query),
+    "admin_manufacturers": (GridPageSerializer, admin_manufacturers_query),
+    "manufacturer_report": (GridPageSerializer, manufacturer_report_query),
     "vyrobci": (ManufacturerPageSerializer, manufacturers_query),
     "sortiment": (FitmentPageSerializer, fitments_query),
     "users": (UserPageSerializer, accounts_query),
@@ -66,14 +76,21 @@ def request_listing(request, resource, category, exporting, **route_filters):
         if not has_account_permission(request.user, "view"):
             raise PermissionDenied("Account records require view permission.")
         access = {"caller_id": request.user.pk}
+    elif resource in ("admin_vehicles", "admin_products", "admin_manufacturers", "manufacturer_report"):
+        if not request.user.is_authenticated:
+            raise NotAuthenticated()
+        if not has_catalog_access(request.user):
+            raise PermissionDenied("Catalog administration requires internal access.")
+        access = {}
     else:
         access = {"states": include_unpublished(request)}
-        assigned = route_filters.pop("assigned", False)
-        if assigned or route_filters.get("available"):
+        assignment_board = route_filters.pop("assigned", False) or route_filters.get("available", False)
+        if assignment_board:
             if not request.user.is_authenticated:
                 raise NotAuthenticated()
             if not has_catalog_access(request.user):
                 raise PermissionDenied("Assignment management requires internal access.")
+            access["assignment_board"] = True
 
     query = request.query_params.dict()
     if exporting:
@@ -99,13 +116,29 @@ def request_listing(request, resource, category, exporting, **route_filters):
                 route_filters[field] = CatalogIDField().run_validation(route_filters[field])
             except ValidationError as error:
                 raise ValidationError({field: error.detail}) from error
-    if resource in ("vozidla", "vyrobci") and "kategorie_kod" in query:
+    if resource in ("vozidla", "vyrobci", "admin_vehicles") and "kategorie_kod" in query:
         category_value = query.pop("kategorie_kod")
         if "kategorie" in query:
             raise ValidationError({"kategorie": "Supply only one category filter."})
         query["kategorie"] = VEHICLE_CATEGORY_CODES.get(category_value, category_value)
 
     context = {"category": category}
+    if resource == "admin_products":
+        context.update(grid_fields=("cislo_dilu", "obrazek", "vektor", "publikovat", *PRODUCT_GRID_FIELDS[category]),
+                       default_ordering="cislo_dilu")
+        access["category"] = category
+    elif resource == "admin_manufacturers":
+        context.update(grid_fields=MANUFACTURER_GRID_FIELDS, default_ordering="nazev")
+    elif resource == "manufacturer_report":
+        context.update(
+            grid_fields=("cislo_dilu", "oznaceni_vozidla", "pozice", *(field.split(" AS ")[-1] for field in REPORT_FIELDS[category])),
+            default_ordering="oznaceni_vozidla",
+        )
+        access["category"] = category
+    elif resource == "admin_vehicles":
+        context["grid_fields"] = ADMIN_VEHICLE_FIELDS
+    elif resource == "users":
+        context["grid_fields"] = ACCOUNT_GRID_FIELDS
     if resource == "products":
         serializer_class = ProductPageSerializer
         build_query = disc_query if category == "kotouce" else product_query
@@ -154,6 +187,32 @@ def get_catalog_page(request, resource, category=None, **route_filters):
     })
     response["Cache-Control"] = "no-store"
     return response
+
+
+@api_view(["GET"])
+@permission_classes([IsInternalUser])
+def get_admin_vehicle(request, vehicle_id):
+    """Load a single vehicle for an authenticated catalog editor."""
+    try:
+        row = admin_vehicle_detail(CatalogIDField().run_validation(vehicle_id))
+    except DatabaseError as error:
+        return listing_failed(error)
+    if row is None:
+        raise NotFound("Vehicle not found.")
+    return Response(row, headers={"Cache-Control": "no-store"})
+
+
+@api_view(["GET"])
+@permission_classes([IsInternalUser])
+def get_admin_product(request, category, product_id):
+    """Load editable fields for a single base product."""
+    try:
+        row = admin_product_detail(category, CatalogIDField().run_validation(product_id))
+    except DatabaseError as error:
+        return listing_failed(error)
+    if row is None:
+        raise NotFound("Product not found.")
+    return Response(row, headers={"Cache-Control": "no-store"})
 
 
 @api_view(["GET"])

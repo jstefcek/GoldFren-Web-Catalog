@@ -29,7 +29,7 @@ export const DataFreshnessSkeleton = () => (
 );
 
 export const ErrorMetricCard = () => {
-  const { t } = useTranslation();
+  const { t } = useTranslation(["admin", "translation"]);
   return (
     <div className="bg-red-50 p-4 rounded-lg border border-red-200">
       <div className="flex items-center gap-2 mb-2">
@@ -44,7 +44,7 @@ export const ErrorMetricCard = () => {
 };
 
 export const ErrorCountrySection = ({ error }) => {
-  const { t } = useTranslation();
+  const { t } = useTranslation(["admin", "translation"]);
   return (
     <div className="bg-red-50 p-6 rounded-lg border border-red-200">
       <div className="flex flex-col items-center justify-center py-8 text-center">

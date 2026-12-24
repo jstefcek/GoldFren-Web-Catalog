@@ -4,24 +4,15 @@ export class RateLimiter {
     this.windowMs = windowMs;
     this.blockDuration = blockDuration;
     this.attempts = this.getStoredAttempts();
-    this.failedAttempts = 0;
     this.blockUntil = this.getBlockTime();
   }
 
   getStoredAttempts() {
     try {
-      const stored = sessionStorage.getItem('login_attempts');
-      if (!stored) return [];
-      
-      const parsed = JSON.parse(stored);
-      // Validate the data structure
-      if (!Array.isArray(parsed)) return [];
-      
-      return parsed.filter(attempt => 
-        typeof attempt === 'number' && 
-        attempt > 0 && 
-        attempt <= Date.now()
-      );
+      const stored = JSON.parse(sessionStorage.getItem('login_attempts'));
+      if (!Array.isArray(stored)) return [];
+      const now = Date.now();
+      return stored.filter(attempt => Number.isFinite(attempt) && attempt > 0 && attempt <= now);
     } catch {
       return [];
     }
@@ -29,9 +20,8 @@ export class RateLimiter {
 
   getBlockTime() {
     try {
-      const stored = sessionStorage.getItem('login_block_until');
-      const time = stored ? parseInt(stored, 10) : 0;
-      return isNaN(time) ? 0 : time;
+      const time = Number(sessionStorage.getItem('login_block_until'));
+      return Number.isFinite(time) ? time : 0;
     } catch {
       return 0;
     }
@@ -39,74 +29,36 @@ export class RateLimiter {
 
   saveAttempts() {
     try {
-      sessionStorage.setItem('login_attempts', JSON.stringify(this.attempts));
-      if (this.blockUntil > Date.now()) {
-        sessionStorage.setItem('login_block_until', this.blockUntil.toString());
-      }
-    } catch (error) {
-      console.error('Failed to save rate limit data:', error);
+      if (this.attempts.length) sessionStorage.setItem('login_attempts', JSON.stringify(this.attempts));
+      else sessionStorage.removeItem('login_attempts');
+      if (this.blockUntil > Date.now()) sessionStorage.setItem('login_block_until', String(this.blockUntil));
+      else sessionStorage.removeItem('login_block_until');
+    } catch {
+      // Keep tracking attempts in memory if storage is unavailable.
     }
-  }
-
-  cleanupOldAttempts() {
-    const now = Date.now();
-    this.attempts = this.attempts.filter(attempt => now - attempt < this.windowMs);
-    
-    // Clear block if expired
-    if (this.blockUntil && now > this.blockUntil) {
-      this.blockUntil = 0;
-      sessionStorage.removeItem('login_block_until');
-    }
-    
-    this.saveAttempts();
-  }
-
-  isBlocked() {
-    this.cleanupOldAttempts();
-    const now = Date.now();
-    
-    // Check if still in block period
-    if (this.blockUntil && now < this.blockUntil) {
-      return true;
-    }
-    
-    // Check if exceeded attempts
-    return this.attempts.length >= this.maxAttempts;
   }
 
   recordAttempt() {
-    this.cleanupOldAttempts();
     const now = Date.now();
+    this.attempts = this.attempts.filter(attempt => now - attempt < this.windowMs);
     this.attempts.push(now);
-    this.failedAttempts++;
-    
-    // Implement exponential backoff for repeated failures
-    if (this.failedAttempts >= this.maxAttempts) {
-      this.blockUntil = now + this.blockDuration;
-    }
-    
+    if (this.attempts.length >= this.maxAttempts) this.blockUntil = now + this.blockDuration;
     this.saveAttempts();
   }
 
   getRemainingTime() {
-    this.cleanupOldAttempts();
     const now = Date.now();
-    
-    if (this.blockUntil && now < this.blockUntil) {
-      return Math.ceil((this.blockUntil - now) / 1000 / 60);
-    }
-    
-    if (this.attempts.length === 0) return 0;
-    const oldestAttempt = Math.min(...this.attempts);
-    const remainingMs = this.windowMs - (now - oldestAttempt);
-    return Math.max(0, Math.ceil(remainingMs / 1000 / 60));
+    if (this.blockUntil > now) return Math.ceil((this.blockUntil - now) / 60_000);
+
+    // Honor attempt counts saved before a cooldown timestamp was stored.
+    const recent = this.attempts.filter(attempt => now - attempt < this.windowMs);
+    if (recent.length < this.maxAttempts) return 0;
+    return Math.ceil((Math.min(...recent) + this.windowMs - now) / 60_000);
   }
 
   clear() {
     this.attempts = [];
-    this.failedAttempts = 0;
     this.blockUntil = 0;
-    sessionStorage.removeItem('login_attempts');
-    sessionStorage.removeItem('login_block_until');
+    this.saveAttempts();
   }
 }

@@ -27,7 +27,7 @@ CORE_TABLES = {
     "django_migrations", "django_content_type", "django_admin_log", "django_session",
     "auth_permission", "auth_group", "auth_group_permissions", "auth_user",
     "auth_user_groups", "auth_user_user_permissions", "accounts_accountimport",
-    "accounts_legacyidentity",
+    "accounts_legacyidentity", "accounts_signin",
 }
 
 

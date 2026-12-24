@@ -1,11 +1,10 @@
-import React from 'react';
+import { catalogApi } from "../../services/apiClient";
 import Adapter_Layout from "../../components/DetailsPages/Adapter_Layout";
-const serverUrl = import.meta.env.VITE_API_URL;
 
 function adapter_detail() {
   return (
     <div className="container mx-auto">
-      <Adapter_Layout category="adapter_detail" apiUrl={`${serverUrl}/api/goldfren/v2/adaptery/`} />
+      <Adapter_Layout category="adapter_detail" apiUrl={catalogApi("adaptery/")} />
     </div>
   );
 }
