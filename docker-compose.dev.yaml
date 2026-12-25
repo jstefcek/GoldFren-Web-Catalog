@@ -62,7 +62,7 @@ services:
   # Optional MySQL Router service
   goldfren_router:
     profiles: [router]
-    image: container-registry.oracle.com/mysql/community-router:9.7@sha256:3e1943ec3815eef1145efc5a89cb422e57c58f76d3127d54ffeb2ec97c5df5fe
+    image: container-registry.oracle.com/mysql/community-router:26.10.0@sha256:3de30bd493403d2cc87f0a1070686911ded03e473161c4c235bddfe03dfc0d3b
     platform: linux/amd64
     entrypoint: ["mysqlrouter", "-c", "/etc/mysqlrouter/goldfren.conf"]
     restart: unless-stopped
@@ -106,7 +106,13 @@ services:
       GOLDFREN_DB_ROUTE_PORT: "${GOLDFREN_DB_ROUTE_PORT:-3306}"
       GOLDFREN_DB_SSL_CA: ${GOLDFREN_DB_SSL_CA:-}
       PYTHONUNBUFFERED: "1"
-    command: ["sh", "-ec", "python manage.py database_ready --wait 60 && exec python manage.py runserver 0.0.0.0:8000"]
+    command:
+      - sh
+      - -ec
+      - >-
+        python manage.py database_ready --wait 60 &&
+        python manage.py collectstatic --clear --noinput --verbosity 0 &&
+        exec python manage.py runserver 0.0.0.0:8000
     volumes:
       - ./Backend:/goldfren
       - ./Backend/GoldFren_Media:/goldfren/GoldFren_Media
@@ -135,6 +141,7 @@ services:
   # Frontend service (React)
   # This service is used to run the React frontend application
   frontend:
+    pull_policy: build
     build:
       context: .
       dockerfile: Docker/frontend/DockerFile.dev
@@ -156,7 +163,7 @@ services:
   # Nginx service
   # This service is used to serve static files and proxy requests to the backend
   nginx:
-    image: nginx:1.31.8-alpine
+    image: nginx:1.31.11-alpine
     ports:
       - "127.0.0.1:${GOLDFREN_WEB_PORT:-80}:80"
     volumes:

@@ -22,6 +22,30 @@ PRODUCT_RANGE_FILTERS = {
 }
 
 
+def news_query(*, category=None, search):
+    """Return one card per published base product marked as New."""
+    categories = (category,) if category else PRODUCT_RELATIONS
+    selects = []
+    params = []
+    for name in categories:
+        table, _ = PRODUCT_RELATIONS[name]
+        text_filter = "AND LOCATE(%s, cislo_dilu) > 0" if search else ""
+        selects.append(f"""
+            SELECT CONCAT(%s, ':', kod) AS row_id, %s AS category,
+                   kod, cislo_dilu, obrazek, vektor
+            FROM {table}
+            WHERE is_new = 1 AND publikovat = 1 {text_filter}
+        """)
+        params.extend((name, name))
+        if search:
+            params.append(search)
+    return CatalogQuery(
+        " UNION ALL ".join(selects), tuple(params),
+        ("row_id", "category", "kod", "cislo_dilu", "obrazek", "vektor"),
+        "category ASC, cislo_dilu ASC, kod ASC",
+    )
+
+
 def matching_fitments(product, product_id_sql, states, position):
     """Build the fitment source and visibility filters used by product searches."""
     conditions = [f"link.{product} = {product_id_sql}"]

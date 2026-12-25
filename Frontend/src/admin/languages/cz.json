@@ -15,6 +15,7 @@
     },
     "home_title": "GOLDfren webový katalog",
     "home_title_paragraph": "Vítejte na administrační stránce vašeho webového katalogu",
+    "home_metrics_vs_yesterday": "Proti včerejšku",
     "home_metrics_page_views_today": "Zobrazení stránek dnes",
     "home_metrics_page_views_yesterday": "Zobrazení stránek včera",
     "home_metrics_page_views_this_month": "Zobrazení stránek tento měsíc",
@@ -51,6 +52,7 @@
       "pending": "Hromadný import je v plánu."
     },
     "record_editor": {
+      "mark_as_new": "Označit jako novinku",
       "add_title": "Přidat záznam",
       "edit_title": "Upravit záznam",
       "edit_product": "Upravit díl",

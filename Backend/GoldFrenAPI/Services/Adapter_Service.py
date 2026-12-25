@@ -91,7 +91,7 @@ def update_adapter(adapter_id, data):
         UPDATE d_adapter
         SET kategorie = %s, obrazek = %s, vektor = %s,
             cislo_dilu = %s, typ = %s, prumer = %s, popis = %s,
-            poznamka = %s, publikovat = %s, aktualizovano = NOW(), aktualizoval = %s
+            poznamka = %s, publikovat = %s, is_new = COALESCE(%s, is_new), aktualizovano = NOW(), aktualizoval = %s
         WHERE kod = %s
     """
     query_attachment = """
@@ -105,7 +105,7 @@ def update_adapter(adapter_id, data):
         updated = execute_update(query, (
             data["kategorie"], data["obrazek"], data["vektor"], data["cislo_dilu"],
             data["typ"], data.get("prumer"), data["popis"], data["poznamka"],
-            data["publikovat"], data["aktualizoval"], adapter_id,
+            data["publikovat"], data.get("is_new"), data["aktualizoval"], adapter_id,
         ))
         if not updated:
             return updated
@@ -123,8 +123,8 @@ def create_adapter(data):
     # Prepare SQL query for adapter
     query = """
         INSERT INTO d_adapter (sortiment, kategorie, obrazek, vektor,
-            cislo_dilu, typ, prumer, popis, poznamka, publikovat, aktualizovano, aktualizoval)
-        VALUES (6, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s)
+            cislo_dilu, typ, prumer, popis, poznamka, publikovat, is_new, aktualizovano, aktualizoval)
+        VALUES (6, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s)
     """
     # Insert info about adapter attachment using the adapter's primary key
     query_attachment = """
@@ -137,7 +137,7 @@ def create_adapter(data):
             (
                 data["kategorie"], data["obrazek"], data["vektor"], data["cislo_dilu"],
                 data["typ"], data.get("prumer"), data["popis"], data["poznamka"],
-                data["publikovat"], data["aktualizoval"],
+                data["publikovat"], data.get("is_new", False), data["aktualizoval"],
             ),
             return_id=True,
         )

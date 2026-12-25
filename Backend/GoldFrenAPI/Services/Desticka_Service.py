@@ -153,7 +153,7 @@ def update_desticka(desticka_id: int, data: dict):
             segment_a_material=%s, segment_a_tloustka=%s, segment_a_matrice=%s, segment_b_material=%s, segment_b_tloustka=%s, 
             segment_b_matrice=%s, konkurence_sbs=%s, konkurence_ebc=%s, konkurence_ferodo=%s, konkurence_a2z=%s, 
             konkurence_rapco=%s, konkurence_grove=%s, konkurence_cleveland=%s, konkurence_matco=%s, material=%s, poznamka=%s, 
-            oem_cisla=%s, obchodni_nazev=%s, publikovat=%s, aktualizovano=NOW(), aktualizoval=%s 
+            oem_cisla=%s, obchodni_nazev=%s, publikovat = %s, is_new = COALESCE(%s, is_new), aktualizovano=NOW(), aktualizoval=%s
         WHERE kod = %s
     """
     status = execute_update(sql_query=query, params=(data["kategorie"], data["obrazek"], data["vektor"], data["cislo_dilu"], data["typ"], 
@@ -166,7 +166,7 @@ def update_desticka(desticka_id: int, data: dict):
                 data["konkurence"]["sbs"], data["konkurence"]["ebc"], data["konkurence"]["ferodo"], data["konkurence"]["a2z"],
                 data["konkurence"]["rapco"], data["konkurence"]["grove"], data["konkurence"]["cleveland"], data["konkurence"]["matco"], 
                 data["material_text"], data["poznamka"], data["oem_cisla"], data["obchodni_nazev"],
-                data["publikovat"], data["aktualizoval"], desticka_id))
+                data["publikovat"], data.get("is_new"), data["aktualizoval"], desticka_id))
     
     # Return status
     return status
@@ -182,8 +182,8 @@ def create_desticka(data: dict):
             segment_a_material, segment_a_tloustka, segment_a_matrice, segment_b_material, segment_b_tloustka, 
             segment_b_matrice, konkurence_sbs, konkurence_ebc, konkurence_ferodo, konkurence_a2z, 
             konkurence_rapco, konkurence_grove, konkurence_cleveland, konkurence_matco, material, poznamka, 
-            oem_cisla, obchodni_nazev, publikovat, aktualizovano, aktualizoval)
-        VALUES(1, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s);
+            oem_cisla, obchodni_nazev, publikovat, is_new, aktualizovano, aktualizoval)
+        VALUES(1, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s);
     """
     new_id = insert_record(sql_query=sql_query, params=(
         data["kategorie"], data["obrazek"], data["vektor"], data["cislo_dilu"], data["typ"],
@@ -196,7 +196,7 @@ def create_desticka(data: dict):
         data["konkurence"]["sbs"], data["konkurence"]["ebc"], data["konkurence"]["ferodo"], data["konkurence"]["a2z"],
         data["konkurence"]["rapco"], data["konkurence"]["grove"], data["konkurence"]["cleveland"], data["konkurence"]["matco"],
         data["material_text"], data["poznamka"], data["oem_cisla"], data["obchodni_nazev"],
-        data["publikovat"], data["aktualizoval"]
+        data["publikovat"], data.get("is_new", False), data["aktualizoval"]
     ), 
     return_id=True)
     return new_id

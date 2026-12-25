@@ -49,7 +49,7 @@ export default function AdminRoutes() {
 
             {/* Account page */}
             <Route path="account" element={<Account />} />
-            <Route path="*" element={<NotFound />} />
+            <Route path="*" element={<NotFound admin />} />
           </Routes>
         </Suspense>
       </RouteErrorBoundary>

@@ -8,6 +8,7 @@ import LoginForm from "../OtherComponents/LoginForm";
 import LanguageSelector from "../OtherComponents/LanguageSelector";
 import { Button } from "../ui/shadcn/button";
 import { Card } from "../ui/shadcn/card";
+import PageHeading from "../ui/PageHeading";
 
 // Services and Utilities
 import { authService } from "../../services/authService";
@@ -123,9 +124,7 @@ export default function LoginLayout() {
           <Link to="/" className="inline-flex rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-red-600">
             <img src="/logo/goldfren-logo.svg" alt="GoldFren" width="144" height="40" className="h-9 w-36 object-contain object-left" />
           </Link>
-          <h1 id="login-title" className="mt-5 text-2xl font-bold tracking-tight text-gray-950 sm:text-3xl">
-            {t("login_screen.title")}
-          </h1>
+          <PageHeading variant="plain" id="login-title" title={t("login_screen.title")} className="mt-5" />
 
           <LoginForm
             formRef={formRef}

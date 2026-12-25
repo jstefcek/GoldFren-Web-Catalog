@@ -83,13 +83,13 @@ def update_prislusenstvi(prislusenstvi_id: int, data: dict):
         UPDATE d_prislusenstvi
         SET kategorie = %s, obrazek = %s, vektor = %s, 
             cislo_dilu = %s, typ = %s, popis = %s, poznamka = %s, 
-            publikovat = %s, aktualizovano = NOW(), aktualizoval = %s 
+            publikovat = %s, is_new = COALESCE(%s, is_new), aktualizovano = NOW(), aktualizoval = %s
         WHERE kod = %s
     """
     status = execute_update(sql_query=query, params=(
                 data["kategorie"], data["obrazek"], data["vektor"],
                 data["cislo_dilu"], data["typ"], data["popis"], data["poznamka"], 
-                data["publikovat"], data["aktualizoval"], prislusenstvi_id
+                data["publikovat"], data.get("is_new"), data["aktualizoval"], prislusenstvi_id
             ))
     
     # Return status
@@ -100,13 +100,13 @@ def create_prislusenstvi(data: dict):
     # Prepare SQL query for inserting new prislusenstvi to database
     query = """
         INSERT INTO d_prislusenstvi (sortiment, kategorie, obrazek, vektor, 
-            cislo_dilu, typ, popis, poznamka, publikovat, aktualizovano, aktualizoval) 
-        VALUES (5, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s)
+            cislo_dilu, typ, popis, poznamka, publikovat, is_new, aktualizovano, aktualizoval)
+        VALUES (5, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s)
     """
     new_id = insert_record(sql_query=query, 
         params=(data["kategorie"], data["obrazek"], data["vektor"],
         data["cislo_dilu"], data["typ"], data["popis"], data["poznamka"], 
-        data["publikovat"], data["aktualizoval"]),
+        data["publikovat"], data.get("is_new", False), data["aktualizoval"]),
         return_id=True
     )
     return new_id

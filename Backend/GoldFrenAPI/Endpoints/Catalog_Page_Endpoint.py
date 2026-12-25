@@ -21,6 +21,7 @@ VEHICLE_ID = r"(?P<vehicle_id>[0-9]+)"
 # Lists use versioned queries before the shared detail, write, authentication and metrics operations.
 urlpatterns = [
     *listing_routes("users", "v2_users", "users"),
+    re_path(r"^novinky/?$", get_catalog_page, {"resource": "news"}, name="v2_product_news"),
     re_path(r"^vozidla/options/?$", get_vozidlo_filtered_view, name="v2_vehicle_options"),
     re_path(r"^vozidla/sortiment/summary/?$", get_vozidlo_sortiment_view, name="v2_vehicle_catalog_summary"),
     *listing_routes("vozidla/admin", "v2_admin_vehicles", "admin_vehicles"),

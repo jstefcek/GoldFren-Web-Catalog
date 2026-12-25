@@ -307,7 +307,7 @@ export const filterConfigs = {
     {
       name: "typ_uchyceni",
       label: "search.adapter.attachment",
-      placeholder: "Please select brake adapter attachment",
+      placeholder: "search.adapter_attachment_placeholder",
       type: "select",
       options: ["Axis", "Radial"],
       optional: true,

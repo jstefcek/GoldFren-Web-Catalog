@@ -1,22 +1,27 @@
-import React from "react";
+import PageHeading from "../../components/ui/PageHeading";
+import { Card } from "../../components/ui/shadcn/card";
 
 const CookiesPolicy = () => {
   return (
-    <div className="page-container">
-      <div className="card">
-        <h1 className="page-title">Privacy &amp; Cookies Policy</h1>
-        <p className="page-updated">Last updated: September 27, 2025</p>
+    <article aria-labelledby="cookie-policy-title" className="mx-auto max-w-4xl px-4 pt-5 pb-10 sm:px-6 sm:pt-7">
+      <PageHeading
+        id="cookie-policy-title"
+        title="Privacy & Cookies Policy"
+        description="Last updated: September 27, 2025"
+        className="mb-5"
+      />
+      <Card className="cookie-policy px-4 py-5 text-sm leading-7 text-gray-700 sm:px-6 sm:py-7 sm:text-base">
 
         {/* ───────────────────────── Intro ───────────────────────── */}
-        <section className="policy-section">
+        <section>
           <p>
             This Privacy &amp; Cookies Policy describes how <strong>GOLDfren</strong> (“we”, “our”, “us”)
             collects, uses and discloses your personal information when you use our public catalogue at{" "}
-            <a className="link" href="https://catalog.goldfren.cz" target="_blank" rel="noopener noreferrer">
+            <a href="https://catalog.goldfren.cz" target="_blank" rel="noopener noreferrer">
               catalog.goldfren.cz
             </a>{" "}
             or{" "}
-            <a className="link" href="https://catalog.goldfren.com" target="_blank" rel="noopener noreferrer">
+            <a href="https://catalog.goldfren.com" target="_blank" rel="noopener noreferrer">
               catalog.goldfren.com
             </a>
             . It also explains your privacy rights under the EU/EEA GDPR and other applicable laws.
@@ -29,14 +34,14 @@ const CookiesPolicy = () => {
         </section>
 
         {/* ───────────────────── Who we are ─────────────────────── */}
-        <section className="policy-section">
+        <section>
           <h2>Who We Are (Controller)</h2>
           <p>
             <strong>GOLDfren</strong>, Poběžovice u Holic 130, 534 01 Poběžovice u Holic, Czechia.
           </p>
           <p>
             Contact:{" "}
-            <a className="link" href="mailto:goldfren@goldfren.cz">
+            <a href="mailto:goldfren@goldfren.cz">
               goldfren@goldfren.cz
             </a>
             .
@@ -44,7 +49,7 @@ const CookiesPolicy = () => {
         </section>
 
         {/* ───────────────────── Definitions ─────────────────────── */}
-        <section className="policy-section">
+        <section>
           <h2>Interpretation and Definitions</h2>
           <h3>Interpretation</h3>
           <p>
@@ -75,7 +80,7 @@ const CookiesPolicy = () => {
         </section>
 
         {/* ───────────────────── Legal Basis ─────────────────────── */}
-        <section className="policy-section">
+        <section>
           <h2>Legal Basis for Processing (GDPR Art. 6)</h2>
           <p>We process personal data only where at least one lawful basis applies:</p>
           <ul>
@@ -96,7 +101,7 @@ const CookiesPolicy = () => {
         </section>
 
         {/* ─────────────── Collecting & Using Data ───────────────── */}
-        <section className="policy-section">
+        <section>
           <h2>Collecting and Using Your Personal Data</h2>
           <h3>Types of Data Collected</h3>
           <p>We do not require you to create an account. We collect only:</p>
@@ -133,7 +138,7 @@ const CookiesPolicy = () => {
         </section>
 
         {/* ─────────────────── Cookies ──────────────────────────── */}
-        <section className="policy-section">
+        <section>
           <h2>Tracking Technologies and Cookies</h2>
           <p>
             We use both <strong>session</strong> cookies (deleted when you close the browser) and{" "}
@@ -162,7 +167,7 @@ const CookiesPolicy = () => {
         </section>
 
         {/* ─────────────────── Use of Data ───────────────────────── */}
-        <section className="policy-section">
+        <section>
           <h2>Use of Your Personal Data</h2>
           <ul>
             <li>To operate, secure and improve the Service;</li>
@@ -173,7 +178,7 @@ const CookiesPolicy = () => {
         </section>
 
         {/* ─────────────────── Retention / Transfers ─────────────── */}
-        <section className="policy-section">
+        <section>
           <h2>Retention of Data</h2>
           <p>
             We keep analytics data only as long as necessary for statistical purposes, generally following GA4’s standard
@@ -181,7 +186,7 @@ const CookiesPolicy = () => {
           </p>
         </section>
 
-        <section className="policy-section">
+        <section>
           <h2>International Data Transfers</h2>
           <p>
             GA4 may process some data on Google servers outside the EU/EEA. Such transfers are protected by the European
@@ -191,7 +196,7 @@ const CookiesPolicy = () => {
         </section>
 
         {/* ─────────────────── Rights ───────────────────────────── */}
-        <section className="policy-section">
+        <section>
           <h2>Your Rights under GDPR (EU/EEA &amp; UK)</h2>
           <p>You have the right to:</p>
           <ul>
@@ -203,11 +208,11 @@ const CookiesPolicy = () => {
             <li>Withdraw your <strong>consent</strong> for analytics/geolocation at any time;</li>
             <li>
               Lodge a complaint with your supervisory authority – in the Czech Republic this is{" "}
-              <a className="link" href="https://www.uoou.cz/" target="_blank" rel="noopener noreferrer">
+              <a href="https://www.uoou.cz/" target="_blank" rel="noopener noreferrer">
                 Úřad pro ochranu osobních údajů (ÚOOÚ)
               </a>
               ; in the UK: the{" "}
-              <a className="link" href="https://ico.org.uk/" target="_blank" rel="noopener noreferrer">
+              <a href="https://ico.org.uk/" target="_blank" rel="noopener noreferrer">
                 Information Commissioner’s Office (ICO)
               </a>
               .
@@ -216,7 +221,7 @@ const CookiesPolicy = () => {
         </section>
 
         {/* ─────────────── US State Privacy Notice ──────────────── */}
-        <section className="policy-section">
+        <section>
           <h2>US State Privacy Notice (e.g., California/CPRA)</h2>
           <p>
             If you are a resident of a US state with privacy laws (e.g., California, Colorado, Connecticut, Virginia,
@@ -234,7 +239,7 @@ const CookiesPolicy = () => {
             </li>
             <li>
               <strong>Opt-out signals (GPC):</strong> Where our site detects the{" "}
-              <a className="link" href="https://globalprivacycontrol.org/" target="_blank" rel="noopener noreferrer">
+              <a href="https://globalprivacycontrol.org/" target="_blank" rel="noopener noreferrer">
                 Global Privacy Control (GPC)
               </a>{" "}
               signal, we treat it as a request to opt-out of non-essential tracking to the extent technically feasible.
@@ -242,7 +247,7 @@ const CookiesPolicy = () => {
             </li>
             <li>
               <strong>How to exercise your rights:</strong> contact us at{" "}
-              <a className="link" href="mailto:goldfren@goldfren.cz">
+              <a href="mailto:goldfren@goldfren.cz">
                 goldfren@goldfren.cz
               </a>
               .
@@ -251,7 +256,7 @@ const CookiesPolicy = () => {
         </section>
 
         {/* ─────────────────── Disclosure / Security ────────────── */}
-        <section className="policy-section">
+        <section>
           <h2>Disclosure of Data</h2>
           <ul>
             <li>To <strong>Service Providers</strong> (e.g., Google for analytics);</li>
@@ -262,7 +267,7 @@ const CookiesPolicy = () => {
           </ul>
         </section>
 
-        <section className="policy-section">
+        <section>
           <h2>Security of Data</h2>
           <p>
             We implement reasonable technical and organisational measures to protect your data, but no method of
@@ -271,7 +276,7 @@ const CookiesPolicy = () => {
         </section>
 
         {/* ─────────────────── Children / Links / Changes ───────── */}
-        <section className="policy-section">
+        <section>
           <h2>Children’s Privacy</h2>
           <p>
             Our catalogue is not directed to children under 13 years of age and we do not knowingly collect personal data
@@ -280,7 +285,7 @@ const CookiesPolicy = () => {
           </p>
         </section>
 
-        <section className="policy-section">
+        <section>
           <h2>Links to Other Websites</h2>
           <p>
             Our catalogue may contain links to external websites that we do not operate. We are not responsible for the
@@ -288,7 +293,7 @@ const CookiesPolicy = () => {
           </p>
         </section>
 
-        <section className="policy-section">
+        <section>
           <h2>Changes to This Policy</h2>
           <p>
             We may update this Policy from time to time. The updated version will be published on this page with a new
@@ -297,12 +302,12 @@ const CookiesPolicy = () => {
         </section>
 
         {/* ─────────────────── Contact ─────────────────────────── */}
-        <section className="policy-section">
+        <section>
           <h2>Contact Us</h2>
           <ul>
             <li>
               Email:{" "}
-              <a className="link" href="mailto:goldfren@goldfren.cz">
+              <a href="mailto:goldfren@goldfren.cz">
                 goldfren@goldfren.cz
               </a>
             </li>
@@ -311,8 +316,8 @@ const CookiesPolicy = () => {
             </li>
           </ul>
         </section>
-      </div>
-    </div>
+      </Card>
+    </article>
   );
 };
 

@@ -5,11 +5,14 @@ import { SearchX } from "lucide-react";
 import SearchForm from "../components/SearchForm/SearchForm";
 import { categories } from "../components/SearchForm/Categories";
 import { filterConfigs } from "../components/SearchForm/CategoriesFilters";
+import { filterKeys } from "../components/SearchForm/filterState";
 import PublicDataGrid from "../components/DataGrid/public/PublicDataGrid";
 import { addMediaUrls, useCatalogRead } from "../hooks/UseCatalogQuery";
 import { catalogApi } from "../services/apiClient";
 import { trackVehicleSearch, trackSortimentSearch } from "../utils/GoogleAnalytics";
 import { RequestError, RouteLoading } from "../utils/RouteState";
+import PageHeading from "../components/ui/PageHeading";
+import StatusPanel from "../components/ui/StatusPanel";
 import { Card } from "../components/ui/shadcn/card";
 
 const discTypes = { OEM: 1, Oversize: 2 };
@@ -21,9 +24,8 @@ function parseSearch(encoded) {
     const category = categories.find(({ key }) => key === search?.category);
     if (!category || !search.filters || typeof search.filters !== "object") return null;
     const filters = {};
-    for (const { name, type } of filterConfigs[category.key]) {
-      const keys = type === "range-slider" ? [`${name}_min`, `${name}_max`] : [name];
-      for (const key of keys) {
+    for (const field of filterConfigs[category.key]) {
+      for (const key of filterKeys(field)) {
         const input = search.filters[key];
         if (typeof input === "number" || typeof input === "string") filters[key] = input;
         if (typeof input?.label === "string" && ["string", "number"].includes(typeof input.value)) {
@@ -42,11 +44,14 @@ function parseSearch(encoded) {
 function NoDataFound({ type }) {
   const { t } = useTranslation();
   return (
-    <Card className="mx-4 my-5 flex flex-col items-center gap-2 p-6 text-center">
-      <SearchX aria-hidden="true" className="mb-1 size-9 text-red-700" />
-      <h3 className="font-semibold text-gray-950">{t(type === "vehicle" ? "noVehicleResults" : "noSortimentResults")}</h3>
-      <p className="text-sm text-gray-600">{t(type === "vehicle" ? "noVehicleResultsDescription" : "noSortimentResultsDescription")}</p>
-    </Card>
+    <StatusPanel
+      icon={SearchX}
+      title={t(type === "vehicle" ? "noVehicleResults" : "noSortimentResults")}
+      titleAs="h3"
+      description={t(type === "vehicle" ? "noVehicleResultsDescription" : "noSortimentResultsDescription")}
+      centered
+      className="min-h-44"
+    />
   );
 }
 
@@ -106,64 +111,66 @@ function Home() {
     productFilters.typ = discTypes[productFilters.typ];
   }
 
+  const vehicleName = [search?.filters.vyrobce?.label, search?.filters.model?.label].filter(Boolean).join(" ");
+
   return (
     <div className="container mx-auto bg-white">
-      <header className="px-4 pt-7 pb-5 text-center sm:pt-9 sm:pb-7">
-        <h1 className="text-2xl font-bold tracking-tight text-gray-950 sm:text-3xl">{t("searchTitle")}</h1>
-        <p className="mx-auto mt-2 max-w-2xl text-sm text-gray-600 sm:text-base">{t("homeCatalog.search_help")}</p>
-      </header>
-
-      {/* Search form component */}
+      <PageHeading
+        variant="plain"
+        title={t("searchTitle")}
+        description={t("homeCatalog.search_help")}
+        className="mx-auto max-w-2xl px-4 pt-7 pb-5 text-center sm:pt-9 sm:pb-7"
+      />
       <SearchForm
         key={encoded || "search"}
         initialSearch={search || { category: draftCategory }}
         isSearchComplete={isSearchComplete}
       />
 
-      {/* Show search results when search is complete */}
-      {search && (vehicleSearch ? (
-        <div>
-          <h2 ref={titleRef} className="text-3xl font-bold mt-4 text-left ml-4 mr-4">
-            {search.filters.vyrobce?.label} {search.filters.model?.label}
-          </h2>
-          <p className="font-light text-sm text-left ml-4 mr-4">{search.filters.year?.label}</p>
-          {summary.isPending ? (
-            <RouteLoading />
-          ) : summary.isError ? (
-            <RequestError message={t("error.loading_failed")} retryLabel={t("error.retry")} onRetry={() => summary.refetch()} />
-          ) : !fitments.length ? (
-            <NoDataFound type="vehicle" />
-          ) : (
-            <>
-              {fitments.length > 1 && (
-                <nav aria-label={t("homeCatalog.result_groups")} className="mx-4 mt-4 flex flex-wrap gap-2">
+      {search && (
+        <section aria-labelledby="search-results-title" className="mx-auto max-w-7xl px-4 pb-8 sm:px-6 xl:px-8">
+          <PageHeading
+            as="h2"
+            id="search-results-title"
+            ref={titleRef}
+            title={vehicleSearch ? vehicleName || t("datagrid.catalog_results") : t(`search.${search.category}.title`)}
+            description={vehicleSearch ? search.filters.year?.label : undefined}
+            className="mb-4"
+          />
+          {vehicleSearch ? (
+            summary.isPending ? (
+              <RouteLoading />
+            ) : summary.isError ? (
+              <Card><RequestError message={t("error.loading_failed")} retryLabel={t("error.retry")} onRetry={() => summary.refetch()} /></Card>
+            ) : !fitments.length ? (
+              <Card><NoDataFound type="vehicle" /></Card>
+            ) : (
+              <>
+                {fitments.length > 1 && (
+                  <nav aria-label={t("homeCatalog.result_groups")} className="mb-4 flex flex-wrap gap-2">
+                    {fitments.map(([category, { items }]) => (
+                      <a key={category} href={`#results-${category}`} className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-medium text-gray-800 hover:border-red-200 hover:bg-red-50 hover:text-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+                        {t(category)}<span className="rounded bg-gray-100 px-1.5 text-xs tabular-nums">{items.length}</span>
+                      </a>
+                    ))}
+                  </nav>
+                )}
+                <div className="space-y-5">
                   {fitments.map(([category, { items }]) => (
-                    <a key={category} href={`#results-${category}`} className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-medium text-gray-800 hover:border-red-200 hover:bg-red-50 hover:text-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600">
-                      {t(category)}<span className="rounded bg-gray-100 px-1.5 text-xs tabular-nums">{items.length}</span>
-                    </a>
+                    <section key={category} id={`results-${category}`} className="scroll-mt-24">
+                      <h3 className="mb-2 text-base font-semibold text-gray-950 sm:text-lg">{t(category)}</h3>
+                      <PublicDataGrid
+                        category={category}
+                        apiCategory={category + "_home"}
+                        apiData={items.map((item) => addMediaUrls(item, category))}
+                        listAll={true}
+                      />
+                    </section>
                   ))}
-                </nav>
-              )}
-              {fitments.map(([category, { items }]) => (
-                <section key={category} id={`results-${category}`} className="mb-4 scroll-mt-24 px-4 pt-4 md:px-6">
-                  <h3 className="mb-3 text-xl font-semibold text-gray-950">{t(category)}</h3>
-                  <PublicDataGrid
-                    category={category}
-                    apiCategory={category + "_home"}
-                    apiData={items.map((item) => addMediaUrls(item, category))}
-                    listAll={true}
-                  />
-                </section>
-              ))}
-            </>
-          )}
-        </div>
-      ) : (
-        <div>
-          <h2 ref={titleRef} className="text-3xl font-bold mt-4 mb-4 text-left ml-4 mr-4">
-            {t(`search.${search.category}.title`)}
-          </h2>
-          <div className="p-4 md:p-6">
+                </div>
+              </>
+            )
+          ) : (
             <PublicDataGrid
               key={encoded}
               category={search.product}
@@ -172,9 +179,9 @@ function Home() {
               filters={productFilters}
               emptyState={<NoDataFound type="sortiment" />}
             />
-          </div>
-        </div>
-      ))}
+          )}
+        </section>
+      )}
     </div>
   );
 }

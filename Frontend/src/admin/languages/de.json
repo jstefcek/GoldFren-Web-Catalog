@@ -13,6 +13,7 @@
     },
     "home_title": "GOLDfren-Webkatalog",
     "home_title_paragraph": "Willkommen auf der Verwaltungsseite Ihres Webkatalogs",
+    "home_metrics_vs_yesterday": "Gegenüber gestern",
     "home_metrics_page_views_today": "Seitenaufrufe heute",
     "home_metrics_page_views_yesterday": "Seitenaufrufe gestern",
     "home_metrics_page_views_this_month": "Seitenaufrufe diesen Monat",
@@ -47,6 +48,7 @@
       "pending": "Der Datenimport ist geplant."
     },
     "record_editor": {
+      "mark_as_new": "Als neu markieren",
       "add_title": "Eintrag hinzufügen",
       "edit_title": "Eintrag bearbeiten",
       "edit_product": "Produkt bearbeiten",

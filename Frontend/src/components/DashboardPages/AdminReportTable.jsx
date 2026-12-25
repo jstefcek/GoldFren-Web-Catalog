@@ -1,24 +1,28 @@
 import { useState } from "react";
-import { getCoreRowModel, getSortedRowModel, useReactTable } from "@tanstack/react-table";
+import {
+  createSortedRowModel, rowSortingFeature, sortFn_alphanumeric, sortFn_text, tableFeatures, useTable,
+} from "@tanstack/react-table";
 import { useTranslation } from "react-i18next";
 import { Card } from "../ui/shadcn/card";
 import { CatalogTable } from "../DataGrid/shared/CatalogTable";
 import { RequestError, RouteLoading } from "../../utils/RouteState";
 
 const emptyRows = [];
+const features = tableFeatures({
+  rowSortingFeature,
+  sortedRowModel: createSortedRowModel(),
+  sortFns: { alphanumeric: sortFn_alphanumeric, text: sortFn_text },
+});
 
 export function AdminReportTable({ title, description, data, columns, loading = false, error, onRetry, children }) {
-  "use no memo"; // TanStack Table v8 exposes a mutable table instance.
   const { t } = useTranslation();
   const [sorting, setSorting] = useState([]);
-  // eslint-disable-next-line react-hooks/incompatible-library -- The table is used directly without React Compiler memoization.
-  const table = useReactTable({
+  const table = useTable({
+    features,
     data: data ?? emptyRows,
     columns,
     state: { sorting },
     onSortingChange: setSorting,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
     enableMultiSort: false,
   });
 

@@ -8,10 +8,10 @@ This project involves both frontend and backend development, and is built using 
 
 ## 🔧 Tech Stack
 
-- **Backend:** Django (Python 3.15.2)
-- **Frontend:** React.js (JavaScript + Node 26.13.1)
+- **Backend:** Django (Python 3.15.3)
+- **Frontend:** React.js (JavaScript + Node 26.15.1)
 - **Database:** MySQL (9.7.4.1 LTS)
-- **Server:** Nginx (1.31.8)
+- **Server:** Nginx (1.31.11)
 - **Containerization:** Docker
 - **Hosting:** VPS with Ubuntu (Private hosting)
 

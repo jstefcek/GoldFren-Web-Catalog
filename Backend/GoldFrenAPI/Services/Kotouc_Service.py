@@ -94,7 +94,7 @@ def update_kotouc(kotouc_id, data):
         UPDATE d_kotouce
         SET kategorie = %s, obrazek = %s, vektor = %s, 
             cislo_dilu = %s, typ = %s, konkurence_braking = %s, konkurence_ngbrakes = %s, 
-            od = %s, hd = %s, id = %s, thk = %s, poznamka = %s, publikovat = %s, 
+            od = %s, hd = %s, id = %s, thk = %s, poznamka = %s, publikovat = %s, is_new = COALESCE(%s, is_new),
             aktualizovano = NOW(), aktualizoval = %s 
         WHERE kod = %s
     """
@@ -102,7 +102,7 @@ def update_kotouc(kotouc_id, data):
         data["kategorie"], data["obrazek"], data["vektor"],
         data["cislo_dilu"], data["typ"], data["konkurence_braking"], data["konkurence_ngbrakes"],
         data.get("od"), data.get("hd"), data.get("id"), data.get("thk"),
-        data["poznamka"], data["publikovat"], data["aktualizoval"], kotouc_id
+        data["poznamka"], data["publikovat"], data.get("is_new"), data["aktualizoval"], kotouc_id
     ))
     return status
 
@@ -111,14 +111,14 @@ def create_kotouc(data):
     # Prepare SQL query
     query = """
         INSERT INTO d_kotouce (sortiment, kategorie, obrazek, vektor, cislo_dilu, typ, konkurence_braking, 
-        konkurence_ngbrakes, od, hd, id, thk, poznamka, publikovat, aktualizovano, aktualizoval) 
-        VALUES (2, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s)
+        konkurence_ngbrakes, od, hd, id, thk, poznamka, publikovat, is_new, aktualizovano, aktualizoval)
+        VALUES (2, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s)
     """
     new_id = insert_record(sql_query=query, params=(
         data["kategorie"], data["obrazek"], data["vektor"],
         data["cislo_dilu"], data["typ"], data["konkurence_braking"], data["konkurence_ngbrakes"],
         data.get("od"), data.get("hd"), data.get("id"), data.get("thk"),
-        data["poznamka"], data["publikovat"], data["aktualizoval"]
+        data["poznamka"], data["publikovat"], data.get("is_new", False), data["aktualizoval"]
     ), return_id=True)
     return new_id
 

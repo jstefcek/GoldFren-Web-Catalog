@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { companyLocation, companyName, contactMethods } from "../../config/company";
 import { Button } from "../ui/shadcn/button";
 import { Card } from "../ui/shadcn/card";
+import PageHeading from "../ui/PageHeading";
 
 const mapQuery = encodeURIComponent(companyName + ", Poběžovice u Holic");
 const mapUrl = `https://www.google.com/maps/search/?api=1&query=${mapQuery}`;
@@ -29,10 +30,7 @@ export default function Contact_Layout() {
 
   return (
     <section className="mx-auto max-w-6xl px-4 pt-5 pb-8 sm:px-6 sm:pt-7 xl:px-8">
-      <header className="mb-5 border-b border-gray-200 pb-4 sm:mb-6">
-        <h1 className="text-2xl leading-tight font-bold tracking-tight text-gray-950 sm:text-3xl">{t("contact.main_title")}</h1>
-        <p className="mt-1 text-sm text-gray-600">{companyName}</p>
-      </header>
+      <PageHeading variant="compact" title={t("contact.main_title")} description={companyName} className="mb-5 sm:mb-6" />
 
       <div className="mb-5 grid gap-3 sm:grid-cols-3">
         {channels.map(({ key, icon: Icon, label, href }) => (

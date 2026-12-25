@@ -1,12 +1,14 @@
 import { Component } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertCircle, Loader2 } from "lucide-react";
+import StatusPanel from "../components/ui/StatusPanel";
+import { Button } from "../components/ui/shadcn/button";
 
 export function RouteLoading() {
   const { t } = useTranslation();
   return (
-    <div role="status" className="flex flex-col items-center justify-center h-64 text-gray-700">
-      <Loader2 className="h-8 w-8 text-red-600 animate-spin mb-4" />
+    <div role="status" className="flex min-h-36 items-center justify-center gap-2 px-4 py-6 text-sm text-gray-700">
+      <Loader2 aria-hidden="true" className="size-5 shrink-0 text-brand motion-safe:animate-spin" />
       {t("loading.data")}
     </div>
   );
@@ -14,13 +16,12 @@ export function RouteLoading() {
 
 export function RequestError({ message, retryLabel, onRetry }) {
   return (
-    <div role="alert" className="flex flex-col items-center justify-center gap-3 p-6 text-red-700 bg-red-50">
-      <AlertCircle className="h-6 w-6" />
-      <p>{message}</p>
-      <button type="button" className="rounded border border-red-500 px-4 py-2 hover:bg-red-100" onClick={onRetry}>
-        {retryLabel}
-      </button>
-    </div>
+    <StatusPanel
+      role="alert"
+      icon={AlertCircle}
+      description={message}
+      actions={onRetry && <Button variant="outline" size="sm" onClick={onRetry}>{retryLabel}</Button>}
+    />
   );
 }
 

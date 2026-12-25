@@ -17,11 +17,12 @@ def catalog_write_data(request):
 def write_catalog_record(request, action, label, *, product_id=None, id_field=None):
     """Run the existing product operation with common request and response handling."""
     data = catalog_write_data(request)
-    if "publikovat" in data:
-        try:
-            data["publikovat"] = serializers.BooleanField().run_validation(data["publikovat"])
-        except ValidationError as error:
-            raise ValidationError({"publikovat": error.detail}) from error
+    for field in ("publikovat", "is_new"):
+        if field in data:
+            try:
+                data[field] = serializers.BooleanField().run_validation(data[field])
+            except ValidationError as error:
+                raise ValidationError({field: error.detail}) from error
     try:
         result = action(data) if product_id is None else action(product_id, data)
     except KeyError as error:

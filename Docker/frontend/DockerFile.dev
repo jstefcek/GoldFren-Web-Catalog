@@ -1,12 +1,13 @@
 # Use alpine Node.js image
-FROM node:26.13.1-alpine
+FROM node:26.15.1-alpine
 WORKDIR /goldfren_frontend
 
 # 1. Copy lockfiles & package.json
 COPY Frontend/package.json Frontend/package-lock.json ./
 
-# 2. Install dependencies
-RUN npm ci --include=optional
+# 2. Install dependencies and record which lockfile populated node_modules.
+RUN npm ci --include=optional \
+    && { node --version; sha256sum package-lock.json; } > node_modules/.goldfren-deps
 
 # 3. Copy the rest of the code
 COPY Frontend/ .
@@ -14,5 +15,11 @@ COPY Frontend/ .
 # 4. Expose port
 EXPOSE 3000
 
-# 5. Run dev server
-CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+# 5. Refresh an existing Compose node_modules volume when the lockfile or Node changes.
+CMD ["sh", "-ec", "\
+    expected=$(node --version && sha256sum package-lock.json); \
+    if [ \"$expected\" != \"$(cat node_modules/.goldfren-deps 2>/dev/null || true)\" ]; then \
+        npm ci --include=optional; \
+        printf '%s\\n' \"$expected\" > node_modules/.goldfren-deps; \
+    fi; \
+    exec npm run dev -- --host 0.0.0.0"]

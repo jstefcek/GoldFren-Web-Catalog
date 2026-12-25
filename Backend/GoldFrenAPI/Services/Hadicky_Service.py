@@ -81,13 +81,13 @@ def update_hadicka(hadicka_id: int, data: dict):
         UPDATE d_hadicka 
         SET kategorie = %s, obrazek = %s, vektor = %s, 
             cislo_dilu = %s, popis = %s, poznamka = %s, 
-            publikovat = %s, aktualizovano = NOW(), aktualizoval = %s 
+            publikovat = %s, is_new = COALESCE(%s, is_new), aktualizovano = NOW(), aktualizoval = %s
         WHERE kod = %s
     """
     status = execute_update(sql_query=query, params=(
                 data["kategorie"], data["obrazek"], data["vektor"],
                 data["cislo_dilu"], data["popis"], data["poznamka"], 
-                data["publikovat"], data["aktualizoval"], hadicka_id
+                data["publikovat"], data.get("is_new"), data["aktualizoval"], hadicka_id
             ))
     
     # Return status
@@ -98,13 +98,13 @@ def create_hadicka(data: dict):
     # Prepare SQL query for inserting new hadicka to database
     query = """
         INSERT INTO d_hadicka (sortiment, kategorie, obrazek, vektor, 
-            cislo_dilu, popis, poznamka, publikovat, aktualizovano, aktualizoval) 
-        VALUES (4, %s, %s, %s, %s, %s, %s, %s, NOW(), %s)
+            cislo_dilu, popis, poznamka, publikovat, is_new, aktualizovano, aktualizoval)
+        VALUES (4, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s)
     """
     new_id = insert_record(sql_query=query, 
         params=(data["kategorie"], data["obrazek"], data["vektor"],
         data["cislo_dilu"], data["popis"], data["poznamka"], 
-        data["publikovat"], data["aktualizoval"]),
+        data["publikovat"], data.get("is_new", False), data["aktualizoval"]),
         return_id=True
     )
     return new_id

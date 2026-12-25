@@ -15,14 +15,14 @@ from GoldFrenAPI.Repositories.admin_lists import (
     admin_product_detail, admin_products_query, manufacturer_report_query,
 )
 from GoldFrenAPI.Repositories.discs import disc_detail, disc_query
-from GoldFrenAPI.Repositories.products import product_query
+from GoldFrenAPI.Repositories.products import news_query, product_query
 from GoldFrenAPI.Repositories.vehicle_lists import (
     ADMIN_VEHICLE_FIELDS, admin_vehicle_detail, admin_vehicles_query, fitments_query, manufacturers_query, vehicles_query,
 )
 from GoldFrenAPI.Repositories.vehicles import PRODUCT_RELATIONS
 from GoldFrenAPI.Serializers.catalog_page import (
     AdminVehiclePageSerializer, CatalogIDField, ExportSelectionSerializer, FitmentPageSerializer, ManufacturerPageSerializer,
-    GridPageSerializer, ProductPageSerializer, UserPageSerializer, VehiclePageSerializer,
+    GridPageSerializer, NewsPageSerializer, ProductPageSerializer, UserPageSerializer, VehiclePageSerializer,
 )
 from GoldFrenAPI.Services.catalog_export import csv_download
 from GoldFrenAPI.utils.utils import change_category_label
@@ -41,6 +41,7 @@ LISTINGS = {
     "vyrobci": (ManufacturerPageSerializer, manufacturers_query),
     "sortiment": (FitmentPageSerializer, fitments_query),
     "users": (UserPageSerializer, accounts_query),
+    "news": (NewsPageSerializer, news_query),
 }
 
 
@@ -82,6 +83,8 @@ def request_listing(request, resource, category, exporting, **route_filters):
         if not has_catalog_access(request.user):
             raise PermissionDenied("Catalog administration requires internal access.")
         access = {}
+    elif resource == "news":
+        access = {}
     else:
         access = {"states": include_unpublished(request)}
         assignment_board = route_filters.pop("assigned", False) or route_filters.get("available", False)
@@ -95,7 +98,7 @@ def request_listing(request, resource, category, exporting, **route_filters):
     query = request.query_params.dict()
     if exporting:
         query.pop("scope", None)
-    if resource != "users":
+    if resource not in ("users", "news"):
         query.pop("states", None)
 
     # Keep familiar filter names when clients use the equivalent versioned routes.

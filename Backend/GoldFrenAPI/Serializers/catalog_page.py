@@ -7,6 +7,7 @@ from GoldFrenAPI.Repositories.catalog_page import ordering_fields
 from GoldFrenAPI.Repositories.discs import DISC_ORDERING, DISC_RANGES
 from GoldFrenAPI.Repositories.products import PRODUCT_RANGE_FILTERS
 from GoldFrenAPI.Repositories.vehicle_lists import ADMIN_VEHICLE_FIELDS
+from GoldFrenAPI.Repositories.vehicles import PRODUCT_RELATIONS
 
 
 class CatalogIDField(serializers.IntegerField):
@@ -22,6 +23,12 @@ class CatalogPageSerializer(serializers.Serializer):
     page = serializers.IntegerField(min_value=1, max_value=2**31 - 1, default=1)
     page_size = serializers.IntegerField(min_value=1, max_value=100, default=25)
     search = serializers.CharField(max_length=255, allow_blank=True, default="")
+
+
+class NewsPageSerializer(CatalogPageSerializer):
+    """Filter the public news feed by catalog category and part number."""
+
+    category = serializers.ChoiceField(choices=tuple(PRODUCT_RELATIONS), required=False)
 
 
 class ProductPageSerializer(CatalogPageSerializer):

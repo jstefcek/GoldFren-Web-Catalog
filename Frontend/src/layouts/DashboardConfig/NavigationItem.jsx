@@ -21,6 +21,7 @@ function ItemIcon({ item }) {
 }
 
 const activeLink = "aria-[current=page]:bg-red-50 aria-[current=page]:font-semibold aria-[current=page]:text-red-800 aria-[current=page]:ring-1 aria-[current=page]:ring-inset aria-[current=page]:ring-red-200";
+const activeGroup = "bg-red-50 text-brand-hover hover:bg-red-100 hover:text-red-900";
 
 export function NavigationItem({ item, isCollapsed, onLinkClick }) {
   const { t, i18n } = useTranslation("admin");
@@ -57,7 +58,7 @@ export function NavigationItem({ item, isCollapsed, onLinkClick }) {
     return (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" className={cn(layout, sectionActive && "bg-red-50 text-red-800 hover:bg-red-100 hover:text-red-900")} title={label} aria-label={label}>
+          <Button variant="ghost" className={cn(layout, sectionActive && activeGroup)} title={label} aria-label={label}>
             <ItemIcon item={item} />
           </Button>
         </DropdownMenuTrigger>
@@ -80,7 +81,7 @@ export function NavigationItem({ item, isCollapsed, onLinkClick }) {
       <div>
         <Button
           variant="ghost"
-          className={cn(layout, sectionActive && "bg-gray-100 text-gray-950")}
+          className={cn(layout, sectionActive && activeGroup)}
           onClick={() => setExpanded(!open)}
           aria-expanded={Boolean(open)}
         >

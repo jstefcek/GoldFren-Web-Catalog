@@ -11,5 +11,6 @@ Backend/Keys
 Backend/GoldFren_Media
 Backend/goldfren-env
 Backend/logs
+Backend/static
 **/.DS_Store
 /backup/

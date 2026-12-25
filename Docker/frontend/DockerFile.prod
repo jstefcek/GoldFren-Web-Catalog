@@ -1,5 +1,5 @@
 # Use alpine Node.js image
-FROM node:26.13.1-alpine AS frontend
+FROM node:26.15.1-alpine AS frontend
 WORKDIR /goldfren_frontend
 
 # Declare build argument and environment variables
@@ -24,6 +24,6 @@ COPY Frontend/ .
 RUN npm run build
 
 # 5. Serve the production build with Nginx
-FROM nginx:1.31.8-alpine
+FROM nginx:1.31.11-alpine
 COPY --from=frontend /goldfren_frontend/dist/ /usr/share/nginx/html/
 COPY --from=frontend /goldfren_frontend/public/ /shared/public/

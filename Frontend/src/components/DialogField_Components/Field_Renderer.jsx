@@ -1,5 +1,6 @@
 import { Input } from "../ui/shadcn/input";
 import { Button } from "../ui/shadcn/button";
+import { Checkbox } from "../ui/shadcn/checkbox";
 import { NativeSelect } from "../ui/shadcn/native-select";
 import { Textarea } from "../ui/shadcn/textarea";
 import {useState, useEffect, useId} from "react";
@@ -124,6 +125,25 @@ export default function FieldRenderer({
             )}
           </label>
         )}
+      </div>
+    );
+  }
+
+  if (col.type === "checkbox") {
+    return (
+      <div>
+        <div className="flex min-h-10 items-center gap-2">
+          <Checkbox
+            id={id}
+            checked={value === true}
+            disabled={isDisabled(col)}
+            aria-invalid={hasError || undefined}
+            aria-describedby={hasError ? `${id}-error` : undefined}
+            onCheckedChange={(checked) => onChange(col.key, checked === true)}
+          />
+          <label htmlFor={id} className="text-sm font-semibold text-gray-800">{fieldLabel}</label>
+        </div>
+        {hasError && <p id={`${id}-error`} className="text-xs text-red-700">{error}</p>}
       </div>
     );
   }

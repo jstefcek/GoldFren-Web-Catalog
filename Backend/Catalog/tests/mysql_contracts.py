@@ -403,19 +403,21 @@ class CatalogMySQLContracts(TestCase):
             cursor.execute("SELECT typ_uchyceni FROM d_adapter_attachment WHERE adapter_kod = 1")
             self.assertEqual(cursor.fetchone(), ("Radial",))
 
-    def test_versioned_product_writes_return_ids_and_audited_publication(self):
-        """Create each product through v2 and verify a valid, audited publication change."""
+    def test_versioned_product_writes_audit_publication_and_control_news(self):
+        """Create, publish, and unmark a new product in every category."""
         with catalog_cursor() as cursor:
             cursor.executemany("INSERT INTO c_sortiment (kod, nazev, image_categories) VALUES (%s, %s, '')", [
                 (1, "Pad"), (2, "Disc"), (3, "Caliper"), (4, "Hose"),
                 (5, "Accessory"), (6, "Adapter"), (7, "Pump"),
             ])
         client = APIClient()
+        public = APIClient(REMOTE_ADDR="192.0.2.1")
+        news = "/api/goldfren/v2/novinky/"
         staff = User.objects.create_user(username="catalog-writer")
         staff.groups.add(Group.objects.get(name="Internal"))
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(staff)}")
         payload = {
-            "cislo_dilu": "Versioned test part", "publikovat": False, "kategorie": 1,
+            "cislo_dilu": "Versioned test part", "publikovat": False, "is_new": True, "kategorie": 1,
             "obrazek": None, "vektor": None, "typ": None, "prumer": 100, "popis": None,
             "poznamka": None, "typ_uchyceni": "Radial", "roztec_brzdic": 90, "pocet_pistku": 2,
             "konkurence_braking": None, "konkurence_ngbrakes": None, "material_text": None,
@@ -435,9 +437,28 @@ class CatalogMySQLContracts(TestCase):
                 self.assertEqual(created.status_code, 201, created.content)
                 record_id = created.json()["id"]
                 self.assertEqual(client.get(base + str(record_id)).status_code, 404)
+                self.assertIs(client.get(f"{base}admin/{record_id}/").json()["is_new"], True)
+                filters = {"category": category, "search": "test part"}
+                self.assertEqual(public.get(news, filters).json()["count"], 0)
                 publication = f"{base}publication/{record_id}"
                 self.assertEqual(client.patch(publication + "?pbl=invalid").status_code, 400)
                 self.assertEqual(client.patch(publication + "?pbl=true").status_code, 200)
                 detail = client.get(base + str(record_id)).json()
                 self.assertTrue(detail["publikovat"])
                 self.assertEqual(detail["aktualizoval"], staff.pk)
+                item, = public.get(news, filters).json()["data"]
+                self.assertEqual((item["category"], item["kod"], item["cislo_dilu"]),
+                                 (category, record_id, payload["cislo_dilu"]))
+                self.assertEqual(public.get(news, {**filters, "search": "%"}).json()["count"], 0)
+
+                update = f"{base}update/{record_id}"
+                edit_payload = {key: value for key, value in payload.items() if key != "is_new"}
+                edit_payload["publikovat"] = True
+                saved = client.put(update, edit_payload, format="json")
+                self.assertEqual(saved.status_code, 200, saved.content)
+                self.assertEqual(public.get(news, filters).json()["count"], 1)
+
+                saved = client.put(update, {**edit_payload, "is_new": False}, format="json")
+                self.assertEqual(saved.status_code, 200, saved.content)
+                self.assertIs(client.get(f"{base}admin/{record_id}/").json()["is_new"], False)
+                self.assertEqual(public.get(news, filters).json()["count"], 0)

@@ -3,9 +3,11 @@
   "clear_search": "Vyresetovat filtrování dat",
   "home": "Domů",
   "news": {
+    "category": "Kategorie",
+    "all_categories": "Všechny kategorie",
     "title": "Novinky",
     "empty_title": "Zatím žádné novinky",
-    "empty_description": "Nové produkty se zde objeví po zveřejnění.",
+    "empty_description": "Zveřejněné produkty označené jako novinka se zobrazí zde.",
     "search_catalog": "Hledat v katalogu"
   },
   "sortiment": "Sortiment",
@@ -20,6 +22,18 @@
   "not_found": "Nenalezeno",
   "prislusenstvi": "Příslušenství",
   "catalog": {
+    "navigation": "Navigace v katalogu",
+    "specifications": "Technické údaje",
+    "cross_references": "Označení jiných výrobců",
+    "no_cross_references": "Pro tento díl nejsou dostupná označení jiných výrobců.",
+    "no_oem_references": "Pro tento díl nejsou dostupná OEM čísla.",
+    "not_found": {
+      "admin_message": "Tato stránka administrace není dostupná. Pokračujte na hlavní stránku administrace nebo vyberte jinou sekci v nabídce.",
+      "title": "Stránka nenalezena",
+      "message": "Tato adresa nevede na žádnou stránku. Pokračujte do katalogu nebo na úvodní stránku.",
+      "product_title": "Díl nenalezen",
+      "product_message": "Díl na této adrese už není v nabídce nebo byla adresa zadána chybně. Aktuální nabídku najdete v příslušné kategorii."
+    },
     "overview": "Celý sortiment",
     "descriptions": {
       "adaptery": "Adaptéry pro uchycení brzdových třmenů s různou roztečí.",
@@ -75,6 +89,15 @@
     "disc": "Brzdový kotouč"
   },
   "search": {
+    "categories": "Kategorie vyhledávání",
+    "more_categories": "Další",
+    "clear_selection": "Vymazat výběr",
+    "select_manufacturer_first": "Nejprve vyberte výrobce",
+    "select_volume_first": "Nejprve vyberte objem",
+    "select_model_first": "Nejprve vyberte model",
+    "range_min": "{{label}} – minimum",
+    "range_max": "{{label}} – maximum",
+    "adapter_attachment_placeholder": "Vyberte prosím typ uchycení brzdiče",
     "manufacturer_motorbike": "Výrobce motocyklu",
     "manufacturer_motorbike_placeholder": "Vyberte prosím výrobce",
     "motor_volume": "Zdvihový objem",

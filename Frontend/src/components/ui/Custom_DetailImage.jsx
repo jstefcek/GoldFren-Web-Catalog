@@ -1,54 +1,22 @@
 import { ImageOff } from "lucide-react";
 import { CustomImageViewer } from "./Custom_ImageViewer";
 
-const DetailImage = ({
-  title,
-  imageUrl,
-  altText,
-  noImageText,
-  imageAllign = "center",
-}) => {
-  // Allign the image based on property
-  const justifyClass =
-    imageAllign === "left"
-      ? "justify-start"
-      : imageAllign === "right"
-      ? "justify-end"
-      : "justify-center";
-
+export default function DetailImage({ title, imageUrl, altText, noImageText }) {
   return (
-    <div className="w-full max-w-lg mx-auto">
-      {title && (
-        <h3 className="text-lg md:text-xl font-semibold mb-4 text-gray-900">
-          {title}
-        </h3>
-      )}
-      <div
-        className={`
-          w-full h-72
-          flex items-center ${justifyClass}
-          bg-gray-50
-          p-4
-          shadow-sm
-          overflow-hidden
-        `}
-      >
+    <figure className="min-w-0">
+      <figcaption className="mb-2 text-sm font-semibold text-gray-950">{title}</figcaption>
+      <div className="grid h-50 min-w-0 grid-cols-1 place-items-center overflow-hidden rounded-lg border border-gray-200 bg-gray-50 p-3 sm:h-56">
         {imageUrl ? (
-          <CustomImageViewer
-            src={imageUrl}
-            alt={altText}
-            className="max-w-full max-h-64 object-contain block"
-            fullSize
-          />
+          <div className="min-w-0 max-w-full">
+            <CustomImageViewer src={imageUrl} alt={altText} className="max-h-44 max-w-full sm:max-h-49" fullSize showControls />
+          </div>
         ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center space-y-2">
-            <ImageOff className="w-12 h-12 text-gray-400 mb-2" />
-            <p className="text-gray-500 text-base md:text-lg">{noImageText}</p>
+          <div className="flex flex-col items-center gap-2 px-2 text-center text-sm text-gray-600">
+            <ImageOff aria-hidden="true" className="size-7 text-gray-400" />
+            <p>{noImageText}</p>
           </div>
         )}
       </div>
-    </div>
+    </figure>
   );
-};
-
-export default DetailImage;
+}

@@ -13,6 +13,7 @@
     },
     "home_title": "GOLDfren web catalog",
     "home_title_paragraph": "Welcome to the administration page of your web catalog",
+    "home_metrics_vs_yesterday": "Compared with yesterday",
     "home_metrics_page_views_today": "Page views today",
     "home_metrics_page_views_yesterday": "Page views yesterday",
     "home_metrics_page_views_this_month": "Page views this month",
@@ -47,6 +48,7 @@
       "pending": "Bulk import is planned."
     },
     "record_editor": {
+      "mark_as_new": "Mark as new",
       "add_title": "Add record",
       "edit_title": "Edit record",
       "edit_product": "Edit product",

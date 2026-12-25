@@ -3,9 +3,11 @@
   "clear_search": "Reset search filters",
   "home": "Home",
   "news": {
+    "category": "Category",
+    "all_categories": "All categories",
     "title": "What's new",
     "empty_title": "No new products yet",
-    "empty_description": "New products will appear here when they’re published.",
+    "empty_description": "Published products marked as new appear here.",
     "search_catalog": "Search the catalog"
   },
   "sortiment": "Products",
@@ -20,6 +22,18 @@
   "not_found": "Nothing found",
   "prislusenstvi": "Accessories",
   "catalog": {
+    "navigation": "Catalog navigation",
+    "specifications": "Specifications",
+    "cross_references": "Cross-reference numbers",
+    "no_cross_references": "There are no cross-reference numbers for this part.",
+    "no_oem_references": "There are no OEM numbers for this part.",
+    "not_found": {
+      "admin_message": "This admin page is unavailable. Return to the dashboard or choose another section from the menu.",
+      "title": "Page not found",
+      "message": "This address does not lead to a page. You can browse the catalog or return to the homepage.",
+      "product_title": "Part not found",
+      "product_message": "The part at this address is unavailable. Browse its category to see the current selection."
+    },
     "overview": "All product categories",
     "descriptions": {
       "adaptery": "Brake caliper mounting adapters for different bolt spacings.",
@@ -70,11 +84,21 @@
     "plane": "Plane",
     "industry": "Industry",
     "pad": "Brake Pads",
+    "caliper": "Brake Calipers",
     "brake": "Brakes",
     "adapter": "Brake Adapter",
     "disc": "Brake Disc"
   },
   "search": {
+      "categories": "Search categories",
+      "more_categories": "More",
+      "clear_selection": "Clear selection",
+      "select_manufacturer_first": "Choose a manufacturer first",
+      "select_volume_first": "Choose an engine size first",
+      "select_model_first": "Choose a model first",
+      "range_min": "{{label}} – minimum",
+      "range_max": "{{label}} – maximum",
+      "adapter_attachment_placeholder": "Choose a brake adapter attachment type",
       "manufacturer_motorbike": "Motorbike manufacturer",
       "manufacturer_motorbike_placeholder": "Please choose manufacturer",
       "motor_volume": "Engine volume",

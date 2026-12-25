@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../ui/shadcn/button";
@@ -18,7 +19,21 @@ function pageNumbers(current, total) {
   ];
 }
 
-export function CatalogPagination({ listAll, total, pages, page, pageSize, displayedPage, onPageChange, onPageSizeChange }) {
+export function CatalogPageSize({ pageSize, onChange }) {
+  const { t } = useTranslation();
+  const id = useId();
+
+  return (
+    <div className="flex items-center gap-2 text-sm text-gray-700">
+      <label htmlFor={id}>{t("datagrid.page_size")}</label>
+      <NativeSelect id={id} className="h-10 sm:text-sm" value={pageSize} onChange={(event) => onChange(Number(event.target.value))}>
+        {pageSizes.map((size) => <option key={size} value={size}>{size}</option>)}
+      </NativeSelect>
+    </div>
+  );
+}
+
+export function CatalogPagination({ listAll, total, pages, page, pageSize, displayedPage, onPageChange }) {
   const { t } = useTranslation();
   const format = (count) => t("datagrid.count", { count });
   const start = Math.min((displayedPage - 1) * pageSize + 1, total);
@@ -37,41 +52,31 @@ export function CatalogPagination({ listAll, total, pages, page, pageSize, displ
         )}
       </span>
 
-      {!listAll && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-          <label className="flex items-center gap-2 whitespace-nowrap text-gray-700">
-            {t("datagrid.page_size")}
-            <NativeSelect className="h-9 sm:text-sm" value={pageSize} onChange={(event) => onPageSizeChange(Number(event.target.value))}>
-              {pageSizes.map((size) => <option key={size} value={size}>{size}</option>)}
-            </NativeSelect>
-          </label>
-          {pages > 1 && (
-            <nav aria-label={t("datagrid.pagination")} className="flex items-center gap-1">
-              <Button variant="outline" size="icon-sm" aria-label={t("datagrid.previous_page")} disabled={page === 1} onClick={() => onPageChange(page - 1)}>
-                <ChevronLeft />
+      {!listAll && pages > 1 && (
+        <nav aria-label={t("datagrid.pagination")} className="flex items-center gap-1">
+          <Button variant="outline" size="icon-sm" aria-label={t("datagrid.previous_page")} disabled={page === 1} onClick={() => onPageChange(page - 1)}>
+            <ChevronLeft />
+          </Button>
+          <span className="min-w-16 px-1 text-center text-gray-700 sm:hidden" aria-current="page">{page} / {pages}</span>
+          <div className="hidden items-center gap-1 sm:flex">
+            {pageNumbers(page, pages).map((number) => typeof number === "number" ? (
+              <Button
+                key={number}
+                variant={number === page ? "default" : "outline"}
+                size="sm"
+                className="min-w-9 px-2"
+                aria-label={t("datagrid.page_number", { page: number })}
+                aria-current={number === page ? "page" : undefined}
+                onClick={() => onPageChange(number)}
+              >
+                {number}
               </Button>
-              <span className="min-w-16 px-1 text-center text-gray-700 sm:hidden" aria-current="page">{page} / {pages}</span>
-              <div className="hidden items-center gap-1 sm:flex">
-                {pageNumbers(page, pages).map((number) => typeof number === "number" ? (
-                  <Button
-                    key={number}
-                    variant={number === page ? "default" : "outline"}
-                    size="sm"
-                    className="min-w-9 px-2"
-                    aria-label={t("datagrid.page_number", { page: number })}
-                    aria-current={number === page ? "page" : undefined}
-                    onClick={() => onPageChange(number)}
-                  >
-                    {number}
-                  </Button>
-                ) : <span key={number} aria-hidden="true" className="px-1 text-gray-600">…</span>)}
-              </div>
-              <Button variant="outline" size="icon-sm" aria-label={t("datagrid.next_page")} disabled={page === pages} onClick={() => onPageChange(page + 1)}>
-                <ChevronRight />
-              </Button>
-            </nav>
-          )}
-        </div>
+            ) : <span key={number} aria-hidden="true" className="px-1 text-gray-600">…</span>)}
+          </div>
+          <Button variant="outline" size="icon-sm" aria-label={t("datagrid.next_page")} disabled={page === pages} onClick={() => onPageChange(page + 1)}>
+            <ChevronRight />
+          </Button>
+        </nav>
       )}
     </div>
   );

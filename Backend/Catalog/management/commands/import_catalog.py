@@ -132,6 +132,9 @@ class Command(BaseCommand):
 
     def import_snapshot_table(self, cursor, table, directory, entry, mapping):
         columns = table_columns(cursor, table)
+        if "is_new" not in entry["columns"]:
+            # Pre-news snapshots use the database default and verify only their source columns.
+            columns = [column for column in columns if column != "is_new"]
         if entry["columns"] != columns or entry["keys"] != key_columns(cursor, table):
             raise CommandError(f"{table}: column or primary-key mismatch. Reconcile the source schema.")
         auto_increment = entry["next_id"]
@@ -169,7 +172,7 @@ class Command(BaseCommand):
                     records.append(row)
                 cursor.executemany(insert, records)
                 count += len(records)
-            actual = table_snapshot(cursor, table)
+            actual = table_snapshot(cursor, table, columns=columns)
             if (
                 count != entry["count"] or count != actual["count"]
                 or source_digest.hexdigest() != entry["sha256"]

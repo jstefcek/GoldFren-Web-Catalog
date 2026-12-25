@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+@theme {
+  --color-brand: #e60008;
+  --color-brand-hover: #c90008;
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -17,81 +22,55 @@ body:has([data-public-shell]) .rcm-floating-button {
   z-index: 39;
 }
 
+.cookie-manager[data-cookie-theme="light"] {
+  --rcm-font: var(--font-sans);
+  --rcm-surface: var(--color-white);
+  --rcm-surface-muted: var(--color-gray-50);
+  --rcm-surface-hover: var(--color-gray-100);
+  --rcm-text: var(--color-gray-950);
+  --rcm-text-muted: var(--color-gray-700);
+  --rcm-text-subtle: var(--color-gray-600);
+  --rcm-accent: var(--color-brand);
+  --rcm-accent-hover: var(--color-brand-hover);
+  --rcm-border: var(--color-gray-200);
+  --rcm-focus: color-mix(in srgb, var(--color-brand) 30%, transparent);
+}
+
+.cookie-manager[data-cookie-theme="light"] :is(.rcm-button-primary, .rcm-button-secondary, .rcm-button-outline) {
+  @apply min-h-9 rounded-lg px-3 text-sm font-medium;
+}
+
+.cookie-manager[data-cookie-theme="light"] .rcm-link {
+  @apply text-brand-hover underline underline-offset-3;
+}
+
 @layer components {
-  .page-container {
-    @apply max-w-5xl mx-auto px-4 py-10;
+  .cookie-policy section + section {
+    @apply mt-7 border-t border-gray-200 pt-6;
   }
 
-  .card {
-    @apply bg-white rounded shadow p-6;
+  .cookie-policy h2 {
+    @apply mb-3 text-lg leading-tight font-semibold text-gray-950 sm:text-xl;
   }
 
-  .page-title {
-    @apply text-5xl font-bold mb-4;
+  .cookie-policy h3 {
+    @apply mb-2 text-base font-semibold text-gray-950;
   }
 
-  .page-updated {
-    @apply text-gray-500 mb-10;
+  .cookie-policy h4 {
+    @apply mb-1 text-sm font-semibold text-gray-950;
   }
 
-  .policy-section {
-    @apply mb-10;
+  .cookie-policy p + p {
+    @apply mt-3;
   }
 
-  .policy-section h2 {
-    @apply text-3xl font-bold mb-4;
+  .cookie-policy ul {
+    @apply my-2 ml-5 list-disc space-y-1;
   }
 
-  .policy-section h3 {
-    @apply text-2xl font-semibold mb-3;
-  }
-
-  .policy-section h4 {
-    @apply text-xl font-semibold mb-3;
-  }
-
-  .policy-section p {
-    @apply text-gray-700 mb-4 leading-relaxed;
-  }
-
-  .policy-section ul {
-    @apply list-disc list-inside ml-6 space-y-2 text-gray-700;
-  }
-
-  .link {
-    @apply text-blue-600 underline hover:text-blue-800;
-  }
-
-  .accept-button {
-    @apply !bg-red-600 hover:!bg-red-700 !text-white !font-bold !text-base sm:!text-xs !py-3 !px-12 !rounded-lg sm:!py-2 sm:!px-10;
-  }
-
-  .decline-button {
-    @apply !bg-gray-200 hover:!bg-gray-300 !text-black !font-bold !text-base sm:!text-xs !py-3 !px-12 !rounded-lg sm:!py-2 sm:!px-10;
-  }
-
-  .manage-button {
-    @apply !border-1 !border-red-600 hover:!border-red-700 !text-red-600 hover:!text-red-700 !text-sm sm:!text-xs !font-bold !py-2 !px-6 !rounded-lg hover:!bg-red-50 sm:!py-1 sm:!px-4;
-  }
-
-  .manageSaveButton {
-    @apply !bg-red-600 hover:!bg-red-700 !text-white !font-bold !text-xs !py-2.5 !px-10 !rounded-lg;
-  }
-
-  .manageCookieToggle {
-    @apply !w-14 !h-8 !bg-gray-200 !rounded-full !relative !transition-colors !duration-200 !ease-in-out;
-  }
-
-  .manageCookieToggle::after {
-    @apply content-[''] !absolute !top-1 !left-1 !w-6 !h-6 !bg-white !rounded-full !transition-transform !duration-200 !ease-in-out !shadow-md;
-  }
-
-  .manageCookieToggleChecked {
-    @apply !w-14 !h-8 !bg-red-700;
-  }
-
-  .manageCookieToggleChecked::after {
-    @apply !transform !translate-x-6;
+  .cookie-policy a {
+    @apply wrap-anywhere rounded-sm text-brand-hover underline underline-offset-3 hover:text-red-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand;
   }
 
   .animate-bounce-horizontal {

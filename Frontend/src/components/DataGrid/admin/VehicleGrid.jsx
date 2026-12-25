@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { functionalUpdate, getCoreRowModel, useReactTable } from "@tanstack/react-table";
+import {
+  functionalUpdate, rowPaginationFeature, rowSelectionFeature, rowSortingFeature, tableFeatures, useTable,
+} from "@tanstack/react-table";
 import { Boxes, FileText, SearchX, ShieldCheck, ShieldOff } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useGridUrl } from "../../../hooks/UsePublicGrid";
@@ -13,12 +15,15 @@ import { CatalogFilters } from "../shared/CatalogFilters";
 import { CatalogPagination } from "../shared/CatalogPagination";
 import { CatalogSelection } from "../shared/CatalogSelection";
 import { CatalogTable } from "../shared/CatalogTable";
+import CatalogToolbar from "../shared/CatalogToolbar";
+import StatusPanel from "../../ui/StatusPanel";
 
 const path = catalogApi("vozidla/admin/");
 const config = columnsConfig.vozidla;
 const filterable = config.filter(({ filterable }) => filterable);
 const emptyRows = [];
 const emptySelection = new Map();
+const features = tableFeatures({ rowPaginationFeature, rowSelectionFeature, rowSortingFeature });
 
 function VehicleCell({ row, column, t, onOpen }) {
   const value = row[column.key];
@@ -50,7 +55,6 @@ function VehicleCell({ row, column, t, onOpen }) {
 }
 
 export default function VehicleGrid({ vehicleType, session, onOpen, onExpired, revision }) {
-  "use no memo"; // TanStack Table v8 exposes a mutable table instance.
   const { t, i18n } = useTranslation();
   const url = useGridUrl(true, 25);
   const { setPage } = url;
@@ -115,15 +119,14 @@ export default function VehicleGrid({ vehicleType, session, onOpen, onExpired, r
   ], [onOpen, t]);
 
   // Keep selection records available while browsing other server pages.
-  // eslint-disable-next-line react-hooks/incompatible-library -- The table is used directly without React Compiler memoization.
-  const table = useReactTable({
+  const table = useTable({
+    features,
     data: query.data?.data ?? emptyRows,
     columns,
     getRowId: (row) => row.row_id,
     state: { pagination, sorting, rowSelection },
     manualPagination: true,
     manualSorting: true,
-    manualFiltering: true,
     rowCount: query.data?.count ?? 0,
     onSortingChange: (updater) => {
       const [next] = functionalUpdate(updater, sorting);
@@ -139,7 +142,6 @@ export default function VehicleGrid({ vehicleType, session, onOpen, onExpired, r
       }
       setSelection({ scope, rows });
     },
-    getCoreRowModel: getCoreRowModel(),
     enableMultiSort: false,
     enableSortingRemoval: false,
     sortDescFirst: false,
@@ -181,10 +183,13 @@ export default function VehicleGrid({ vehicleType, session, onOpen, onExpired, r
   };
   return (
     <div className="min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-      <div className="flex flex-col gap-3 border-b border-gray-200 bg-gray-50 px-3 py-3.5 sm:px-5 sm:py-4 xl:flex-row xl:items-start xl:justify-between">
-        <div className="min-w-0 flex-1">
+      <CatalogToolbar
+        pageSize={pageSize}
+        onPageSizeChange={url.setPageSize}
+        filters={
           <CatalogFilters columns={filterable} filters={filters} hasActiveFilter={Boolean(filterKey)} onChange={url.setFilters} onReset={reset} />
-        </div>
+        }
+      >
         <div>
           <Button variant="outline" disabled={loading || busy || query.isError || empty || exporting} onClick={exportFiltered}>
             <FileText aria-hidden="true" />
@@ -192,7 +197,7 @@ export default function VehicleGrid({ vehicleType, session, onOpen, onExpired, r
           </Button>
           {exportError && <p role="alert" className="mt-2 text-sm text-red-800">{t("datagrid.export_failed")}</p>}
         </div>
-      </div>
+      </CatalogToolbar>
       {selected.size > 0 && (
         <CatalogSelection
           data={[...selected.values()]}
@@ -208,11 +213,13 @@ export default function VehicleGrid({ vehicleType, session, onOpen, onExpired, r
         {loading ? <RouteLoading /> : query.isError ? (
           <RequestError message={t("error.loading_failed")} retryLabel={t("error.retry")} onRetry={() => query.refetch()} />
         ) : empty ? (
-          <div className="flex min-h-52 flex-col items-center justify-center gap-3 p-6 text-center">
-            <SearchX aria-hidden="true" className="size-9 text-red-700" />
-            <p className="font-semibold text-gray-900">{t("datagrid.no_results_found")}</p>
-            {filterKey && <Button variant="outline" onClick={reset}>{t("datagrid.reset")}</Button>}
-          </div>
+          <StatusPanel
+            icon={SearchX}
+            title={t("datagrid.no_results_found")}
+            centered
+            className="min-h-36"
+            actions={filterKey && <Button variant="outline" size="sm" onClick={reset}>{t("datagrid.reset")}</Button>}
+          />
         ) : null}
       </div>
       {!loading && !query.isError && (
@@ -223,7 +230,6 @@ export default function VehicleGrid({ vehicleType, session, onOpen, onExpired, r
           pageSize={pageSize}
           displayedPage={query.data.page}
           onPageChange={url.setPage}
-          onPageSizeChange={url.setPageSize}
         />
       )}
     </div>

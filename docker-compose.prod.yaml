@@ -62,7 +62,7 @@ services:
   # Optional MySQL Router service
   goldfren_router:
     profiles: [router]
-    image: container-registry.oracle.com/mysql/community-router:9.7@sha256:3e1943ec3815eef1145efc5a89cb422e57c58f76d3127d54ffeb2ec97c5df5fe
+    image: container-registry.oracle.com/mysql/community-router:26.10.0@sha256:3de30bd493403d2cc87f0a1070686911ded03e473161c4c235bddfe03dfc0d3b
     platform: linux/amd64
     entrypoint: ["mysqlrouter", "-c", "/etc/mysqlrouter/goldfren.conf"]
     restart: unless-stopped
@@ -105,7 +105,13 @@ services:
       GOLDFREN_DB_ROUTE_PORT: "${GOLDFREN_DB_ROUTE_PORT:-3306}"
       GOLDFREN_DB_SSL_CA: ${GOLDFREN_DB_SSL_CA:-}
       PYTHONUNBUFFERED: "1"
-    command: ["sh", "-ec", "python manage.py database_ready --wait 60 --installed && exec gunicorn --config gunicorn.conf.py goldfren.wsgi:application"]
+    command:
+      - sh
+      - -ec
+      - >-
+        python manage.py database_ready --wait 60 --installed &&
+        python manage.py collectstatic --clear --noinput --verbosity 0 &&
+        exec gunicorn --config gunicorn.conf.py goldfren.wsgi:application
     secrets:
       - django_key
       - mysql_data
@@ -167,7 +173,7 @@ services:
   # Certbot service
   # Auto certtificate renew
   certbot:
-    image: certbot/certbot:v5.10.0
+    image: certbot/certbot:v5.12.1
     restart: on-failure:3
     volumes:
       - ./nginx/certbot/conf:/etc/letsencrypt

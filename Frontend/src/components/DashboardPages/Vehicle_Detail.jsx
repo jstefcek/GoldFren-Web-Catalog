@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminAddButton, AdminPage, AdminPageHeading } from "./AdminPage";
-import { useLocation } from "react-router-dom";
+import { useLocation, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { catalogApi, requestJson, retryRead } from "../../services/apiClient";
 import { useAuth } from "../../services/authContext";
@@ -15,9 +15,10 @@ const vehicleTypes = new Set(["automobily", "motocykly", "motokary", "kola", "le
 const vehicleQueryKey = ["catalog", "private", "vehicles"];
 
 export default function VehicleLayout() {
-  const { pathname } = useLocation();
-  const vehicleType = pathname.split("/").filter(Boolean).at(-1);
-  if (!vehicleTypes.has(vehicleType)) return <NotFound />;
+  const { "*": route } = useParams();
+  const [vehicleType, ...extra] = (route ?? "").split("/").filter(Boolean);
+  if (!vehicleTypes.has(vehicleType)) return <NotFound admin />;
+  if (extra.length) return <NotFound admin recovery={{ path: `/admin/vehicles/${vehicleType}`, label: `admin:admin.vehicle.${vehicleType}` }} />;
   return <VehicleCategory key={vehicleType} vehicleType={vehicleType} />;
 }
 

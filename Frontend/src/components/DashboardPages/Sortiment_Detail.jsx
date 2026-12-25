@@ -1,6 +1,6 @@
 import { AdminAddButton, AdminPage, AdminPageHeading } from "./AdminPage";
 import { useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import AdminCatalogGrid from "../DataGrid/admin/AdminCatalogGrid";
 import { useAuth } from "../../services/authContext";
 import AlertDialog from "../ui/Custom_AlertDialog";
@@ -11,9 +11,10 @@ import NotFound from "../../pages/NotFoundPage";
 const sortimentTypes = new Set(["adaptery", "brzdice", "desticky", "kotouce", "hadicky", "pumpy", "prislusenstvi"]);
 
 export default function SortimentLayout() {
-  const { pathname } = useLocation();
-  const sortimentType = pathname.split("/").filter(Boolean).at(-1);
-  if (!sortimentTypes.has(sortimentType)) return <NotFound />;
+  const { "*": route } = useParams();
+  const [sortimentType, ...extra] = (route ?? "").split("/").filter(Boolean);
+  if (!sortimentTypes.has(sortimentType)) return <NotFound admin />;
+  if (extra.length) return <NotFound admin recovery={{ path: `/admin/sortiment/${sortimentType}`, label: `admin:admin.sortiment.${sortimentType}` }} />;
   return <SortimentCategory key={sortimentType} sortimentType={sortimentType} />;
 }
 

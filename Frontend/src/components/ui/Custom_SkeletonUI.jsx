@@ -1,13 +1,17 @@
 import { useTranslation } from "react-i18next";
 import { AlertCircle } from "lucide-react";
 
+const SkeletonMetric = () => (
+  <div aria-hidden="true" className="animate-pulse">
+    <div className="mb-2 h-4 w-2/3 rounded bg-gray-300" />
+    <div className="mb-2 h-10 w-1/2 rounded bg-gray-300" />
+    <div className="h-3 w-1/3 rounded bg-gray-300" />
+  </div>
+);
+
 export const SkeletonMetricCard = () => (
-  <div className="bg-gray-50 p-4 rounded-lg border border-gray-200">
-    <div className="animate-pulse">
-      <div className="h-4 bg-gray-300 rounded w-2/3 mb-2"></div>
-      <div className="h-10 bg-gray-300 rounded w-1/2 mb-2"></div>
-      <div className="h-3 bg-gray-300 rounded w-1/3"></div>
-    </div>
+  <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
+    <SkeletonMetric />
   </div>
 );
 

@@ -3,9 +3,11 @@
   "clear_search": "Suchfilter zurücksetzen",
   "home": "Startseite",
   "news": {
+    "category": "Kategorie",
+    "all_categories": "Alle Kategorien",
     "title": "Neuheiten",
     "empty_title": "Noch keine neuen Produkte",
-    "empty_description": "Neue Produkte erscheinen hier nach der Veröffentlichung.",
+    "empty_description": "Hier erscheinen veröffentlichte Produkte, die als neu markiert sind.",
     "search_catalog": "Katalog durchsuchen"
   },
   "sortiment": "Produkte",
@@ -20,6 +22,18 @@
   "not_found": "Nicht gefunden",
   "prislusenstvi": "Zubehör",
   "catalog": {
+    "navigation": "Katalognavigation",
+    "specifications": "Technische Daten",
+    "cross_references": "Vergleichsnummern",
+    "no_cross_references": "Für dieses Teil sind keine Vergleichsnummern verfügbar.",
+    "no_oem_references": "Für dieses Teil sind keine OEM-Nummern verfügbar.",
+    "not_found": {
+      "admin_message": "Diese Verwaltungsseite ist nicht verfügbar. Kehren Sie zur Übersichtsseite zurück oder wählen Sie einen anderen Bereich im Menü.",
+      "title": "Seite nicht gefunden",
+      "message": "Unter dieser Adresse ist keine Seite verfügbar. Öffnen Sie den Katalog oder kehren Sie zur Startseite zurück.",
+      "product_title": "Teil nicht gefunden",
+      "product_message": "Das Teil unter dieser Adresse ist nicht verfügbar. Das aktuelle Sortiment finden Sie in der entsprechenden Kategorie."
+    },
     "overview": "Alle Produktkategorien",
     "descriptions": {
       "adaptery": "Adapter zur Befestigung von Bremssätteln mit unterschiedlichen Lochabständen.",
@@ -70,11 +84,21 @@
     "plane": "Flugzeug",
     "industry": "Industrie",
     "pad": "Bremsbeläge",
+    "caliper": "Bremssättel",
     "brake": "Bremsen",
     "adapter": "Bremsadapter",
     "disc": "Bremsscheibe"
   },
   "search": {
+    "categories": "Suchkategorien",
+    "more_categories": "Weitere",
+    "clear_selection": "Auswahl löschen",
+    "select_manufacturer_first": "Zuerst Hersteller wählen",
+    "select_volume_first": "Zuerst Hubraum wählen",
+    "select_model_first": "Zuerst Modell wählen",
+    "range_min": "{{label}} – Minimum",
+    "range_max": "{{label}} – Maximum",
+    "adapter_attachment_placeholder": "Bitte Befestigungsart des Bremsadapters wählen",
     "manufacturer_motorbike": "Motorradhersteller",
     "manufacturer_motorbike_placeholder": "Bitte Hersteller wählen",
     "motor_volume": "Hubraum",

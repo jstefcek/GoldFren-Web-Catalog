@@ -101,4 +101,5 @@ def admin_product_detail(category, record_id):
         return None
     row = rows[0]
     row["publikovat"] = bool(row["publikovat"])
+    row["is_new"] = bool(row["is_new"])
     return row

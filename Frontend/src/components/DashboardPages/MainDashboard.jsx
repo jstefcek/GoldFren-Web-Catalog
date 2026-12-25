@@ -12,9 +12,7 @@ import { RequestError, RouteLoading } from "../../utils/RouteState";
 import { SkeletonMetricCard } from "../ui/Custom_SkeletonUI";
 
 const DashboardTraffic = lazy(() => import("./DashboardTraffic"));
-const cardComparisons = [
-  ["today", "yesterday"],
-  ["yesterday", "day_before"],
+const monthlyComparisons = [
   ["this_month", "last_month"],
   ["last_month", "earlier_month"],
 ];
@@ -93,7 +91,26 @@ export default function DashboardMain_Layout() {
   const month = new Intl.DateTimeFormat(language, { month: "long", year: "numeric", timeZone: "UTC" });
   const timestamp = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" });
   const data = metrics.data ?? {};
+  const today = data.periods?.today?.[0];
   const refreshed = t("admin.home_metrics_update_text");
+
+  function monthLabel(key) {
+    const start = data.periods?.[key]?.[0];
+    if (!start) return null;
+    const label = month.format(new Date(start));
+    return label.charAt(0).toLocaleUpperCase(language) + label.slice(1);
+  }
+
+  function metric(key, baseline) {
+    return {
+      title: t(`admin.home_metrics_page_views_${key}`),
+      value: data[key] == null ? "—" : number.format(data[key]),
+      current: data[key],
+      previous: data[baseline],
+      currentPeriod: data.periods?.[key],
+      previousPeriod: data.periods?.[baseline],
+    };
+  }
 
   return (
     <AdminPage>
@@ -102,17 +119,21 @@ export default function DashboardMain_Layout() {
         {metrics.error ? (
           <RequestError message={t("admin.error_loading_data")} retryLabel={t("admin.retry_loading")} onRetry={metrics.refetch} />
         ) : (
-          <div className="grid gap-3 min-[375px]:grid-cols-2 xl:grid-cols-4">
-            {cardComparisons.map(([key, baseline]) => metrics.loading ? <SkeletonMetricCard key={key} /> : (
+          <div className="grid gap-3 min-[375px]:grid-cols-2 xl:grid-cols-3" aria-busy={metrics.loading || undefined}>
+            <div className="col-span-full xl:col-span-1">
+              {metrics.loading ? <SkeletonMetricCard /> : (
+                <DashboardMetricCard
+                  {...metric("today", "yesterday")}
+                  comparisonLabel={t("admin.home_metrics_vs_yesterday")}
+                  period={today && <time dateTime={today}>{today.split("-").reverse().join(".")}</time>}
+                />
+              )}
+            </div>
+            {monthlyComparisons.map(([key, baseline]) => metrics.loading ? <SkeletonMetricCard key={key} /> : (
               <DashboardMetricCard
                 key={key}
-                title={t(`admin.home_metrics_page_views_${key}`)}
-                value={data[key] == null ? "—" : number.format(data[key])}
-                current={data[key]}
-                previous={data[baseline]}
-                currentPeriod={data.periods?.[key]}
-                previousPeriod={data.periods?.[baseline]}
-                period={key.endsWith("month") && data.periods?.[key] ? month.format(new Date(data.periods[key][0])) : null}
+                {...metric(key, baseline)}
+                period={monthLabel(key)}
               />
             ))}
           </div>

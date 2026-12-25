@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  columnFilteringFeature,
+  columnVisibilityFeature,
+  createFilteredRowModel,
+  createPaginatedRowModel,
+  createSortedRowModel,
   functionalUpdate,
-  getCoreRowModel,
-  getFilteredRowModel,
-  getPaginationRowModel,
-  getSortedRowModel,
-  useReactTable,
+  globalFilteringFeature,
+  rowPaginationFeature,
+  rowSelectionFeature,
+  rowSortingFeature,
+  tableFeatures,
+  useTable,
 } from "@tanstack/react-table";
 import { SearchX } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -22,9 +28,22 @@ import { CatalogColumns } from "./CatalogColumns";
 import { CatalogFilters } from "./CatalogFilters";
 import { CatalogPagination } from "./CatalogPagination";
 import { CatalogSelection } from "./CatalogSelection";
+import CatalogToolbar from "./CatalogToolbar";
+import StatusPanel from "../../ui/StatusPanel";
 
 const emptyFilters = [{ id: 0, column: "all", value: "" }];
 const emptyRows = [];
+const features = tableFeatures({
+  columnFilteringFeature,
+  columnVisibilityFeature,
+  globalFilteringFeature,
+  rowPaginationFeature,
+  rowSelectionFeature,
+  rowSortingFeature,
+  filteredRowModel: createFilteredRowModel(),
+  paginatedRowModel: createPaginatedRowModel(),
+  sortedRowModel: createSortedRowModel(),
+});
 
 const getRowId = (row) => row.row_id ?? [
   row.id ?? row.kod, row.cislo_dilu, row.vozidlo ?? row.oznaceni_vozidla, row.pozice,
@@ -90,7 +109,7 @@ function catalogColumns(config, category, t, selectable, renderCell) {
       enableHiding: canHideColumn(column, index),
       enableGlobalFilter: isSearchable(column),
       filterFn: matchTerms,
-      sortingFn: sortValues,
+      sortFn: sortValues,
       cell: ({ row, getValue }) => {
         const value = getValue();
         const rendered = renderCell?.(row.original, column, value);
@@ -111,7 +130,6 @@ function CatalogGrid({
   category, apiCategory, catalogPath, filters, apiData, listAll = false, emptyState,
   admin, columns: configuredColumns, revision, label, defaultPageSize = 10, selectable = true, renderCell, exportCategory,
 }) {
-  "use no memo"; // TanStack Table v8 exposes a mutable table instance.
   const { t } = useTranslation();
   const url = useGridUrl(Boolean(catalogPath), defaultPageSize);
   const [localFilters, setLocalFilters] = useState(emptyFilters);
@@ -206,8 +224,8 @@ function CatalogGrid({
   };
 
   // Read just the requested API page when the backend can apply the current sort and filters.
-  // eslint-disable-next-line react-hooks/incompatible-library -- The table is used directly without React Compiler memoization.
-  const table = useReactTable({
+  const table = useTable({
+    features,
     data, columns, getRowId,
     state: { sorting, pagination, rowSelection, columnVisibility, columnFilters, globalFilter: groups.get("all") },
     globalFilterFn: matchTerms,
@@ -225,10 +243,6 @@ function CatalogGrid({
       }
       setSelection({ filters: filterScope, rows: selected });
     },
-    getCoreRowModel: getCoreRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
     manualFiltering: Boolean(serverPage),
     manualSorting: Boolean(serverPage),
     manualPagination: listAll || Boolean(serverPage),
@@ -275,10 +289,13 @@ function CatalogGrid({
 
   return (
     <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-      <div className="flex flex-col gap-3 border-b border-gray-200 bg-gray-50 px-3 py-3.5 sm:px-5 sm:py-4 md:flex-row md:items-start md:justify-between">
-        <div className="min-w-0 flex-1">
+      <CatalogToolbar
+        pageSize={pageSize}
+        onPageSizeChange={listAll ? undefined : table.setPageSize}
+        filters={
           <CatalogFilters columns={searchableColumns} filters={searchFilters} hasActiveFilter={groups.size > 0} onChange={filter} onReset={reset} />
-        </div>
+        }
+      >
         <CatalogColumns
           columns={table.getAllLeafColumns().map((column) => ({
             id: column.id,
@@ -289,7 +306,7 @@ function CatalogGrid({
           onToggle={(id, visible) => table.getColumn(id).toggleVisibility(visible)}
           onReset={() => table.resetColumnVisibility(true)}
         />
-      </div>
+      </CatalogToolbar>
       {selectionRows.size > 0 && (
         <CatalogSelection
           data={[...selectionRows.values()]}
@@ -309,13 +326,13 @@ function CatalogGrid({
           <RequestError message={t("error.loading_failed")} retryLabel={t("error.retry")} onRetry={() => query.refetch()} />
         ) : !rows.length ? (
           emptyState || (
-            <div className="flex min-h-52 flex-col items-center justify-center gap-2 p-6 text-center">
-              <SearchX aria-hidden="true" className="mb-1 size-9 text-red-700" />
-              <p className="font-semibold text-gray-900">{t("datagrid.no_results_found")}</p>
-              {groups.size > 0 && (
-                <Button variant="outline" size="sm" onClick={reset}>{t("datagrid.reset")}</Button>
-              )}
-            </div>
+            <StatusPanel
+              icon={SearchX}
+              title={t("datagrid.no_results_found")}
+              centered
+              className="min-h-36"
+              actions={groups.size > 0 && <Button variant="outline" size="sm" onClick={reset}>{t("datagrid.reset")}</Button>}
+            />
           )
         ) : null}
       </div>
@@ -328,7 +345,6 @@ function CatalogGrid({
           pageSize={pageSize}
           displayedPage={serverPage?.page ?? pageIndex + 1}
           onPageChange={(next) => table.setPageIndex(next - 1)}
-          onPageSizeChange={table.setPageSize}
         />
       )}
     </div>

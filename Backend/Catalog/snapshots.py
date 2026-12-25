@@ -59,8 +59,9 @@ def rows(cursor, table, columns, keys):
         cursor.execute(base + where + suffix, tuple(batch[-1][index] for index in key_indexes))
 
 
-def table_snapshot(cursor, table, output=None):
-    columns = table_columns(cursor, table)
+def table_snapshot(cursor, table, output=None, *, columns=None):
+    if columns is None:
+        columns = table_columns(cursor, table)
     keys = key_columns(cursor, table)
     if not keys:
         raise ValueError(f"{table} has no primary key.")

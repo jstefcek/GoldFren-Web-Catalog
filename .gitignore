@@ -60,6 +60,8 @@ cover/
 *.pot
 
 # Django stuff:
+/Backend/logs/
+/Backend/static/
 *.log
 local_settings.py
 db.sqlite3

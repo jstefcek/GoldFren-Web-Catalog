@@ -10,12 +10,14 @@ import { useAuth } from "../../services/authContext";
 import { requestJson } from "../../services/apiClient";
 import { RequestError, RouteLoading } from "../../utils/RouteState";
 import { isFileObject } from "../../utils/utils";
+import { productLinks } from "../../layouts/HeaderConfig/menuItemsConfig";
 import RecordDialog from "./Custom_RecordDialog";
 import { Button } from "./shadcn/button";
 
 const messages = "admin.record_editor.";
 const mediaFields = [["obrazek", "image"], ["vektor", "vector"]];
-const statusFields = new Set(["publikovat", "is_valid", "is_staff"]);
+const statusFields = new Set(["publikovat", "is_new", "is_valid", "is_staff"]);
+const newProductField = { key: "is_new", label: messages + "mark_as_new", type: "checkbox", editable: true };
 const wideFields = new Set(["cislo_dilu", "nazev_modelu", "username", "popis", "poznamka"]);
 const sections = [
   { key: "details", icon: ListChecks },
@@ -95,6 +97,7 @@ function CatalogRecordForm({ mode, config, rowData, category, token, transform, 
   const scrollArea = useRef(null);
   const formId = useId();
   const creating = mode === "add";
+  const isProduct = productLinks.some(({ label }) => label === category);
   const [values, setValues] = useState(() => initialValues(config.fields, category, rowData));
   const [errors, setErrors] = useState({});
   const [failure, setFailure] = useState("");
@@ -108,6 +111,7 @@ function CatalogRecordForm({ mode, config, rowData, category, token, transform, 
   const model = [manufacturer?.label, values.typ, values.objem, values.oznaceni]
     .map((value) => String(value ?? "").trim()).filter(Boolean).join(" ").replace(/\s+/g, " ");
   const visible = config.fields.filter((field) => field.show !== false && field.type !== "invisible");
+  if (isProduct) visible.push(newProductField);
   const isLocked = confirming || saving || created !== null;
 
   const change = (key, value) => {
@@ -155,11 +159,13 @@ function CatalogRecordForm({ mode, config, rowData, category, token, transform, 
       if (!creating && !id) throw new Error(t(messages + "save_failed"));
       if (!creating) await upload(id);
       if (!newRecordId) {
+        const payload = transform(category, values, creating ? null : id);
+        if (isProduct) payload.is_new = values.is_new === true;
         const result = await requestJson(endpoint, {
           token,
           method: creating ? "POST" : "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(transform(category, values, creating ? null : id)),
+          body: JSON.stringify(payload),
         });
         if (creating && mediaFields.some(([field]) => isFileObject(values[field]))) {
           newRecordId = result.id ?? result.user_id;
