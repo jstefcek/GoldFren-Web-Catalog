@@ -126,6 +126,7 @@ celerybeat.pid
 *.sage.py
 
 # Environments
+/nginx/certbot/
 .env
 .env*
 .venv

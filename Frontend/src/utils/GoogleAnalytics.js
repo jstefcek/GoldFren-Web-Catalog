@@ -8,7 +8,7 @@ let gaInitialized = false;
 
 // Initialize Google Analytics
 export function initializeGA() {
-  if (!gaInitialized) {
+  if (GA_ID && !gaInitialized) {
     ReactGA.initialize(GA_ID);
     gaInitialized = true;
   }

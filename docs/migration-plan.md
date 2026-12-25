@@ -4,6 +4,8 @@
 
 **Starting point** — `main` at `05a9068`, reviewed on 2026-12-24. The working branch is `dev-web-refactor`. This document tracks planned work. The repository snapshot and the live database may differ.
 
+**Current status** — Local verification passed on `93f55eb`. The October 10 backup rehearsal is the latest recorded rehearsal with production data. Prepare and rehearse the selected release revision on an isolated copy before the live cutover. See [current branch verification](#current-branch-verification) and the [production release checklist](#release-checklist).
+
 ## Progress tracker
 
 Check a task after verifying it. Check a phase here only when its completion criteria pass. Add a link to the PR, test report or restore record beside the phase. Keep credentials, personal data and database dumps out of this file and Git.
@@ -12,18 +14,16 @@ Check a task after verifying it. Check a phase here only when its completion cri
 
 The foundation is running locally and has passed an isolated production rehearsal using the October 10, 2026 backup. The live cutover is pending. See the [V2.0 runbook and verification record](database-foundation.md) and [production snapshot reconciliation](production-reconciliation.md).
 
-- [ ] [Phase 0 — Baseline and recovery](#phase-0) · 1–2 days
+- [ ] [Phase 0 — Baseline and recovery](#phase-0) · 1–2 days · Live baseline and recovery sign-off pending
 - [x] [Phase 1 — Clean MySQL 9.7 installation](#phase-1) · 1–2 days · [Local verification](database-foundation.md#local-verification-record)
 - [x] [Phase 2 — Django migration service](#phase-2) · 2–4 days · [Local verification](database-foundation.md#local-verification-record)
 - [x] [Phase 3 — Catalog structure and data](#phase-3) · 2–4 days · [Snapshot verification](production-reconciliation.md)
-- [ ] [Phase 4 — Accounts and historical ownership](#phase-4) · 1–2 days
+- [ ] [Phase 4 — Accounts and historical ownership](#phase-4) · 1–2 days · [Snapshot verification](production-reconciliation.md) · Live inventory and sign-in checks pending
 - [x] [Phase 5 — Raw SQL connections and pooling](#phase-5) · 2–3 days · [Local verification](database-foundation.md#local-verification-record)
 
 ### V2.1 — Backend modernization · 9–16 days
 
-Phase 6 can start in development against the verified V2.0 foundation. Complete the critical publication and upload controls in [Phase 7](#phase-7) before the first production cutover. Phase 8 can follow independently of the V2.0 cutover.
-
-V2.1 development covers transactional vehicle assignments and adapter edits, catalog visibility, media uploads, delegated account management, and the [versioned API and CSV exports](#brake-disc-pagination). The [verification record](#v21-verification) uses the repository dataset on isolated MySQL 9.7.
+Transactional vehicle assignments and adapter edits, catalog visibility controls, media upload controls, delegated account management, and the [versioned API and CSV exports](#brake-disc-pagination) are implemented. Confirm the production role policy and permissions during release preparation. Phase 8 performance tuning and legacy API retirement can continue independently of the V2.0 cutover. See the [backend verification record](#v21-verification).
 
 - [ ] [Phase 6 — Repositories and transactions](#phase-6) · 3–5 days
 - [ ] [Phase 7 — Authentication and authorization](#phase-7) · 2–4 days
@@ -31,19 +31,19 @@ V2.1 development covers transactional vehicle assignments and adapter edits, cat
 
 ### V2.2 — Frontend loading and data fetching · 3–7 days
 
-- [ ] [Phase 9 — Separate administration](#phase-9) · 1–3 days
-- [ ] [Phase 10 — TanStack Query](#phase-10) · 2–4 days
+- [ ] [Phase 9 — Separate administration](#phase-9) · 1–3 days · Routes and lazy loading implemented, browser verification pending
+- [ ] [Phase 10 — TanStack Query](#phase-10) · 2–4 days · Public and admin grids migrated, invalidation and browser verification pending
 
 ### V2.3 — Data grids and release validation · 8–15 days
 
-- [ ] [Phase 11 — TanStack Table and shadcn/ui](#phase-11) · 5–10 days
+- [ ] [Phase 11 — TanStack Table and shadcn/ui](#phase-11) · 5–10 days · Grid rollout complete, public full-collection fallback and browser checks pending
 - [ ] [Phase 12 — CI, production cutover and recovery](#phase-12) · 3–5 days
 
 ### Follow-up work
 
 - [ ] [Phase 13 — Further modernization](#phase-13) · ongoing
 
-The estimate of **29–55 developer days** covers phases 0–12. Add tests in each phase. Apply the [release checklist](#phase-12) to each production release, including the first database cutover. Keep the existing React application and API response formats working throughout V2.0.
+The original estimate of **29–55 developer days** covers phases 0–12. Apply the [release checklist](#release-checklist) to each production release, including the first database cutover. Keep the existing React application and API response formats working throughout V2.0.
 
 ## V2.0 verification and cutover
 
@@ -52,14 +52,14 @@ The estimate of **29–55 developer days** covers phases 0–12. Add tests in ea
 | Development | [docker-compose.dev.yaml](../docker-compose.dev.yaml) | `.env.dev` (optional with local defaults) |
 | Production | [docker-compose.prod.yaml](../docker-compose.prod.yaml) | `.env.prod` |
 
-Both Compose files use project name `goldfren`. Use a separate project name and free ports for a rehearsal on the same Docker host. [.env.example](../.env.example) lists the settings.
+Both Compose files use project name `goldfren`. Use a unique project name and fresh volumes for the rehearsal. Production Compose publishes ports 80 and 443. Use an isolated host or override those bindings with free ports when rehearsing alongside the existing deployment. [.env.example](../.env.example) lists the settings.
 
 ```sh
 docker compose --env-file .env.dev -f docker-compose.dev.yaml up
 docker compose --env-file .env.prod -f docker-compose.prod.yaml config --quiet
 ```
 
-### Verified
+### Foundation and October snapshot verification
 
 - MySQL 9.7.4.1 bootstrapped on fresh volumes and retained its data and accounts after restart. The only GoldFren MySQL accounts are the socket-local `goldfren_root`, the schema-scoped `goldfren_migration`, and `goldfren_data` for runtime access and backups. Runtime DDL and access to MySQL's system schema were denied.
 - The one-shot job migrated both Django aliases. A repeated run applied no additional migrations, a concurrent run was rejected, and an intentionally failed migration blocked backend startup. An interrupted catalog import resumed from its saved checkpoint.
@@ -68,13 +68,14 @@ docker compose --env-file .env.prod -f docker-compose.prod.yaml config --quiet
 - All 1,467 supplied media files matched their copies by checksum. After clearing the missing vector reference for front disc `219-003F`, all 1,422 catalog references resolved. The production Nginx rehearsal served the React build, the repaired disc response and the rear-disc SVG.
 - The backup job produced a verified database and media archive. An isolated restore was rehearsed. Direct TLS remains the production default after the direct-versus-Router comparison.
 
-### Required before production cutover
+### Current branch verification
 
-- [ ] Resolve the critical authorization findings in [Phase 7](#phase-7), including unpublished-record visibility and upload permissions. Rotate or retire the exposed legacy database credential and confirm production secrets, TLS and external integrations.
-- [ ] Confirm the live deployment inventory and agree on the maintenance window, responsible operator, rollback triggers, recovery targets and backup retention. Verify off-host backups and agree on production smoke and performance baselines.
-- [ ] Pause writes, imports and uploads, then capture a fresh paired snapshot of both live databases and uploaded media. Verify its checksums and rehearse the restore on an isolated project.
-- [ ] Import and reconcile the final snapshot. Apply the approved `219-003F` repair only if the final catalog still references the missing vector. Recheck counts, IDs, ownership, permissions and media. Verify representative users and the Internal superuser can sign in with their own credentials.
-- [ ] Run catalog search, detail, editing and media smoke checks before accepting writes. Complete the [release checklist](#phase-12) for traffic switching, monitoring and rollback.
+Verified on `dev-web-refactor` at `93f55eb` using disposable MySQL 9.7.4.1. The test suite used fixtures, and the upgrade check used the repository dataset. See the [production release checklist](#release-checklist) for the live baseline, fresh rehearsal and cutover checks.
+
+- [x] Run all 47 tests with `python manage.py test Catalog Catalog.tests.mysql_contracts Catalog.tests.mysql_accounts --noinput`. Django created and removed both test schemas on the isolated MySQL instance.
+- [x] Load the repository dataset at catalog migration `0008` and upgrade to `0009`. The upgrade preserved a test publication edit and defaulted the new product news flag to false on the edited record. A second migration run applied no changes and an import rerun recognized the installed dataset.
+- [x] Validate both Compose configurations with `config --quiet` and build the frontend with `npm run build`.
+- [x] Run `npm run lint`. It reported zero errors and one Fast Refresh warning for `useAuth` in [authContext.jsx](../Frontend/src/services/authContext.jsx).
 
 ## Target architecture
 
@@ -100,7 +101,7 @@ The migration service connects directly to MySQL. Application requests use Djang
 - [ ] Take consistent logical backups of both databases and a matching copy of uploaded media. Protect all copies, record checksums and verify retention and off-host storage.
 - [ ] Restore the backups in isolation. Record restore time, acceptable downtime, recovery point and who can approve a cutover or rollback.
 - [ ] Capture production-like timings, response sizes, query counts and initial browser downloads for catalog search, vehicles, brake discs, login and admin edits.
-- [ ] Prioritize the committed database credential, root application access, upload permissions and unpublished-record visibility. Track fixes in phases 1 and 7 before any production release.
+- [x] Prioritize the committed database credential, root application access, upload permissions and unpublished-record visibility. Track implementation and production sign-off in [Phase 1](#phase-1) and [Phase 7](#phase-7).
 
 **Complete when** a restored copy passes representative reads and login checks, and the original installation remains available.
 
@@ -111,7 +112,8 @@ The migration service connects directly to MySQL. Application requests use Djang
 - [x] Create a separate Compose project or isolated database service with a new named volume. Keep the legacy database volume available to the old stack.
 - [x] Configure `utf8mb4`, compatible collations, SQL modes and time zone. Test accented names, case-sensitive identifiers and representative sort order.
 - [x] Limit initial setup to creating the two databases, database accounts and grants. Remove the full catalog SQL directory from automatic entrypoint execution in the new environment.
-- [ ] Rotate the credential from the retired legacy account bootstrap and supply credentials through protected secrets.
+- [x] Supply the new stack's database credentials through Compose secrets.
+- [ ] Rotate or retire the exposed legacy database credential and verify that dependent integrations use approved credentials.
 - [x] Reserve `goldfren_root` for local administration. Separate the migration account from the application and backup account. Verify the runtime account cannot change schemas or grant privileges.
 - [x] Add an authenticated readiness check and confirm the application can reach MySQL over the private Docker network.
 
@@ -168,15 +170,15 @@ The [MySQL initializer](../Docker/mysql/01-goldfren.sh) provisions databases, gr
 <a id="phase-4"></a>
 ## Phase 4 — Accounts and historical ownership
 
-The October snapshot rehearsal preserved four users, both groups, four Internal memberships and ten admin history entries. Ownership mappings covered every catalog editor ID. The final live account inventory, login checks and credential rotation are part of the cutover checklist.
+The October snapshot rehearsal preserved four users, both groups, four Internal memberships and ten admin history entries. Ownership mappings covered every catalog editor ID. See the [account import runbook](database-foundation.md#baseline-and-production-installation).
 
-- [ ] Inventory Django users, group membership, permissions, active flags, staff status, superusers, external integrations and historical user references.
+- [ ] Inventory live Django users, group membership, permissions, active flags, staff status, superusers, external integrations and historical user references.
 - [x] Create `Internal` and `External` groups through an idempotent data migration. Preserve the existing [login contract](../Backend/GoldFrenAPI/Authentication/Auth_Serializers.py). Define how to handle users in both groups or neither.
-- [ ] Provision existing people through a controlled management command. Preserve IDs where possible. Map old IDs to replacement accounts before assigning new IDs or creating the new superuser.
-- [ ] Reconcile `aktualizoval`, Django admin history and any other account references. Map permissions by app, model and codename when internal IDs differ. Document unresolved legacy identities.
-- [ ] Create the new superuser securely and assign internal dashboard access. Keep passwords and account lists outside migrations and source control.
-- [ ] Preserve valid existing password hashes for retained Django accounts. Use secure activation or reset flows for replacement accounts. Plan session invalidation and external credential changes.
+- [x] Implement the controlled account import with preserved IDs, approved legacy owner mappings, natural-key permissions, password hashes and admin history. Verify these against the October snapshot.
+- [x] Provide a secure Internal superuser provisioning command and verify sign-in with a rehearsal account.
 - [x] Verify a rerun cannot duplicate accounts, reset passwords, reactivate disabled users or silently elevate permissions.
+- [ ] Reconcile the final snapshot's ownership and permissions, including `aktualizoval` and Django admin history. Resolve or document unmatched legacy identities.
+- [ ] Provision the production Internal superuser, verify sign-in with representative retained accounts, and confirm the session reset and external credential changes. Use secure activation or password reset for replacement accounts.
 
 **Complete when** the new superuser and representative existing users can sign in with their intended permissions, and historical edits still identify the correct people.
 
@@ -199,9 +201,10 @@ The October snapshot rehearsal preserved four users, both groups, four Internal 
 - [ ] Move SQL execution into catalog repositories one domain at a time. Start with vehicles, brake pads, discs and adapters. Keep HTTP handling in views, validation in DRF serializers and business decisions in services.
 - [ ] Centralize row mapping, safe parameter binding, allowed SQL identifiers, error handling and structured logging. Preserve existing response shapes with contract tests.
 - [ ] Remove per-statement commits and swallowed database exceptions. Wrap a complete catalog edit in `transaction.atomic(using="catalog")` and propagate failures.
-- [x] Test a failure halfway through [vehicle relationship updates](../Backend/GoldFrenAPI/Services/Vozidla_Service.py). Verify previous assignments and audit fields remain intact.
-- [ ] Invalidate affected category, vehicle, product and search caches only after a successful commit. Include visibility and filter scope in cache keys.
-- [ ] Define recovery for writes spanning databases or files. A transaction on the catalog alias covers only that database.
+- [x] Verify rollback for [vehicle relationship updates](../Backend/GoldFrenAPI/Services/Vozidla_Service.py) and adapter edits. Verify that a failed assignment save preserves previous assignments and audit fields and that a successful save invalidates the assignment cache after commit.
+- [ ] Verify commit-time invalidation and visibility and filter scope for all affected category, vehicle, product and search caches.
+- [x] Document the media replacement and product edit recovery procedure.
+- [ ] Define recovery for other writes spanning the core and catalog databases or files.
 
 Vehicle assignment requests lock the vehicle row and apply all inserts and deletes on the catalog alias. Assignment cache invalidation runs after commit. Media replacement uses an atomic rename after validation. The upload and product edit remain separate requests. If the edit fails, retry with the uploaded filename or restore the replaced file from the media backup. Files with a previous extension stay available to existing records.
 
@@ -221,12 +224,13 @@ Use the proposed role matrix to review permissions before assigning them. Keep `
 | External | Explicitly authorized API operations |
 | Anonymous | Published catalog only |
 
-- [ ] Enforce publication visibility and private fields on the server for lists, searches, details, counts, exports and cached responses. Treat `states` as a filter subject to authorization.
+- [x] Enforce server-side authorization for `states`. Verify direct API coverage for unpublished listings, searches and relationships, the vehicle cache's audit fields and visibility, and v2 CSV export scopes.
 - [x] Set class-level permissions on [ImageUploadView](../Backend/GoldFrenAPI/Views/Image_View.py). Validate paths, component IDs, content, size and SVG handling before replacing existing files.
 - [x] Require explicit account-management permissions. Limit staff assignments and apply password validation to account creation and password changes.
 - [x] Align frontend expiry and logout behavior with the actual access token. Verify expired, disabled, external and unauthenticated sessions.
-- [ ] Standardize safe error responses, logging and rate limits. Remove credentials and raw database errors from responses and logs.
-- [ ] Run positive and negative permission tests for every role. Test direct API requests independently of frontend guards.
+- [ ] Approve the production role policy and grants. Confirm whether active Internal accounts should keep catalog editing and publication access or require separate Administrator, Editor and Viewer permissions.
+- [ ] Complete positive and negative API tests for the approved roles across lists, search, details, counts, exports, cached responses and writes. Verify permissions independently of frontend guards.
+- [ ] Finish standardizing safe error responses, logging and rate limits. Verify production logs and responses omit credentials and raw database errors.
 
 The current catalog policy grants active Internal users and superusers access to unpublished records and audit fields. Anonymous and External callers receive published records. The legacy vehicle and manufacturer publication flags continue to treat `NULL` as published. Media uploads accept JPEG and PNG up to 24 megapixels and static SVG drawings for vectors, subject to the upload size limit. Existing media URLs remain public.
 
@@ -244,7 +248,8 @@ Login uses the expiration of the issued access token. Accounts in both groups us
 - [x] Apply visibility, filtering, grouping and sorting before pagination. Use the same logical records for counts and pages, with a unique tie-breaker for every sort order. Preserve filters in navigation.
 - [x] Fix brake-disc totals by counting the same visible base and variant rows returned by [the updated view](../Backend/Catalog/migrations/sql/0008_disc_variant_publication.sql). Give each variant a stable row identity in the versioned API.
 - [x] Fix grouped brake-pad searches so multiple positions cannot inflate product counts. Cover empty, first, last and out-of-range pages, ties and changes in filters.
-- [ ] Reduce listing payloads and keep full detail fields available on demand. Retain the old API while clients transition. Retire unrestricted `limit=0` after the last consumer moves.
+- [x] Ship paginated v2 listings and fetch full product records on demand in the editor. Verify representative listing payloads and full record fields.
+- [ ] Confirm the remaining legacy API consumers. Retire unrestricted `limit=0` after the last consumer moves.
 - [x] Provide authorized exports for the current page, selected IDs across pages and all matching results. Apply the same filters and permissions as the grid.
 - [ ] Measure expensive joins, `GROUP_CONCAT`, `FIND_IN_SET`, counts and sorts using `EXPLAIN ANALYZE`. Add justified indexes through migrations. Compare the MySQL 9.7 optimizers on representative queries before changing defaults.
 
@@ -285,7 +290,7 @@ A valid search with zero results returns page 1 with an empty `data` array and `
 | `vozidla/<id>/sortiment/<product>/`, `<product>/<id>/vozidla/`, `sortiment/?vyrobce_kod=<id>` | Return one row for each vehicle, product and position assignment. Filter by `vyrobce` or position ID `pozice`. Sort by `cislo_dilu` (default), `vyrobce`, `model`, `pozice` or `vozidlo`. Assignment management routes include internal-only available positions. |
 | `users/` | Filter by `group` or `is_active`. Sort by `username` (default), `last_name`, `email`, `date_joined` or `last_login`. |
 
-Use `kotouce/<kod>/` for base disc details and `kotouce/variants/<varianta_kod>/` for a specific variant. The v2 API also exposes the existing product, vehicle and manufacturer writes, account operations, login, media uploads and metrics reports. Existing list consumers continue to use legacy routes while the frontend grids migrate.
+Use `kotouce/<kod>/` for base disc details and `kotouce/variants/<varianta_kod>/` for a specific variant. The v2 API also exposes the existing product, vehicle and manufacturer writes, account operations, login, media uploads and metrics reports. The frontend grids use v2, and legacy list routes remain available while existing consumers transition.
 
 ### CSV exports
 
@@ -303,19 +308,19 @@ Append `export/` to a versioned list path before its query string. Exports requi
 - The 23 automated checks passed. The MySQL contracts covered a foreign-key failure after an earlier delete, the original assignment audit values, commit callbacks, JWT roles and account status, publication, pagination ties and grouped pad totals.
 - MySQL 9.7.4 applied, reversed and reapplied the disc-variant view migration. A complete walk of the fixed repository dataset returned 1,239 unique disc rows across 13 pages at size 100. The legacy public total matched.
 - The grouped brake-pad search returned the same 685 product rows and position strings as the previous page query. The previous count reported 1,166 position rows. On this dataset, MySQL `EXPLAIN ANALYZE` measured approximately 164 ms for the previous count and 2.9 ms for the new count. The first 25 rows took approximately 137 ms with the previous page query and 8.2 ms with the new one. The versioned disc count and first page took approximately 1 ms in one query.
-- Run `python manage.py test Catalog` for the baseline and API tests. On an isolated MySQL server, include the live database contracts with `python manage.py test Catalog Catalog.tests.mysql_contracts`. Django needs privileges to create and drop `test_goldfren_core` and `test_goldfren_data` there.
+- Run `python manage.py test Catalog` for baseline and API tests. For the full suite, use the [current branch verification command](#current-branch-verification) on an isolated MySQL server where Django can create and drop `test_goldfren_core` and `test_goldfren_data`.
 - The v2 motorcycle list returned 25 rows in about 8 KB of JSON with a total of 10,838 matches. The equivalent legacy full-list response was 3.26 MB. MySQL `EXPLAIN ANALYZE` measured about 12 ms for the v2 count and first page together on the repository dataset.
-- All 35 tests passed with `python manage.py test Catalog Catalog.tests.mysql_contracts Catalog.tests.mysql_accounts` on the isolated test server. The updated contracts cover account permission grants, Django admin restrictions, password policy and token invalidation, product writes and publication auditing, adapter rollback, and all three CSV scopes. The production frontend build and requests through development Nginx also passed.
+- Subsequent contracts added coverage for account permission grants, Django admin restrictions, password policy and token invalidation, product writes and publication auditing, adapter rollback, and all three CSV scopes. The 35-test run, production frontend build and requests through development Nginx passed in that round. The [current branch run](#current-branch-verification) passed 47 tests.
 
 <a id="phase-9"></a>
 ## Phase 9 — Separate administration
 
-- [ ] Resolve the route overlap in [development Nginx](../Docker/nginx/default.dev.conf), [production Nginx](../Docker/nginx/default.prod.conf) and [Django URLs](../Backend/GoldFren/urls.py). Reserve `/admin/*` for React and move Django admin to `/django-admin/`. Preserve public links and API compatibility.
-- [ ] Organize React code into public, admin and shared modules. Keep one application build. Separate routes, layouts, pages, dialogs and translation namespaces.
-- [ ] Add an authentication initialization state to [the route guard](../Frontend/src/utils/ProtectedRoutes.jsx). Restore and verify the session and required permissions before rendering the lazy admin entry point.
-- [ ] Replace eager dashboard imports in [App.jsx](../Frontend/src/App.jsx) with lazy imports and loading and error states. Load charts, editing dialogs, admin translations and individual pages on demand. Preserve lazy Excel loading.
+- [x] Reserve `/admin/*` for React and move Django admin to `/django-admin/` in [development Nginx](../Docker/nginx/default.dev.conf), [production Nginx](../Docker/nginx/default.prod.conf) and [Django URLs](../Backend/goldfren/urls.py). Keep public and legacy API routes available.
+- [x] Separate the public and admin route trees, layouts and translation namespaces within one application build. Reuse shared components.
+- [x] Restore and verify the session with loading and error states in [the route guard](../Frontend/src/utils/ProtectedRoutes.jsx). Apply page-level permission checks before loading protected admin pages.
+- [x] Lazy-load the [admin entry point](../Frontend/src/App.jsx), admin translations and individual dashboard pages. Preserve lazy Excel loading. The production build emitted separate admin, chart and Excel chunks.
 - [ ] Verify login redirects, refreshes, deep links, expired sessions, unauthorized access and logout. Confirm a direct visit to an admin URL while logged out does not fetch dashboard code or data.
-- [ ] Compare the production bundle and browser network trace against phase 0. Check the home page, public search, product detail and login separately.
+- [ ] Compare the production bundle and browser network trace against Phase 0. Check the home page, public search, product detail and login. Verify when charts and edit dialog code load.
 
 The React dashboard uses `/admin/*`, and Django administration uses `/django-admin/`. The frontend checks `GET /api/goldfren/v2/auth/session/` before loading the dashboard. Login returns to the requested admin route after session verification.
 
@@ -324,14 +329,15 @@ The React dashboard uses `/admin/*`, and Django administration uses `/django-adm
 <a id="phase-10"></a>
 ## Phase 10 — TanStack Query
 
-- [ ] Introduce a shared API client for authentication, cancellation, error mapping and request options. Migrate existing hooks incrementally.
-- [ ] Preserve pagination metadata when transforming responses. Include page, size, sorting, filters, language and access scope in query keys.
-- [ ] Use URL parameters for shareable search and pagination. Debounce search by 300–400 ms initially. Cancel stale requests and reset to page one after filter changes.
-- [ ] Deduplicate requests, retain the previous page while loading when appropriate, and define cache lifetimes and retry policies per endpoint.
-- [ ] Invalidate affected lists, details and statistics after successful edits. Clear private cached data on logout and user changes.
+- [x] Introduce the [shared API client](../Frontend/src/services/apiClient.js) with bearer authentication, cancellation, error mapping and request options.
+- [x] Preserve pagination metadata in the public and admin query hooks. Key requests by page, size, sort, filters, language and access scope.
+- [x] Use URL parameters for public search and pagination. Debounce grid filter changes by 350 ms, pass cancellation signals to fetch, and reset the page after filter changes.
+- [x] Deduplicate requests with TanStack Query. Retain the previous page within the same result set and configure stale times and read retries.
+- [x] Clear private cached data on logout and session changes.
+- [ ] Finish and verify invalidation of affected lists, details and statistics after edits, including public compatibility results after vehicle assignment changes.
 - [ ] Test rapid filtering, back and forward navigation, session expiry, empty results, failed requests and recovery.
 
-The first frontend migration covers public product lists, product detail and disc variants, vehicle compatibility, and both home search modes. Public grids use v2 pages for normal pagination and part-number filtering. The existing advanced filter combinations and sorts outside the API contract run locally over v2 pages fetched on demand. Public CSV, Excel and printing continue to use selected rows, including selections across pages. Dashboard grids continue to use their existing data fetching in this phase.
+Public product lists, detail and variants, vehicle compatibility, both home search modes, and the migrated administration grids use TanStack Query. Public grids use v2 pages for normal pagination and part-number filtering. Advanced filters and sorts outside the API contract still fetch the full matching collection across v2 pages for local processing. Public CSV, Excel and printing continue to use selected rows across pages.
 
 **Complete when** page changes fetch only the required data, stale responses cannot replace newer results and private data cannot carry over between users.
 
@@ -340,11 +346,14 @@ The first frontend migration covers public product lists, product detail and dis
 
 - [x] Inventory the two legacy grids and preserve their catalog filters, detail links, selection and editing actions in the [shared grid](../Frontend/src/components/DataGrid/shared/CatalogGrid.jsx).
 - [x] Pilot the public catalog grid with TanStack Table for state, TanStack Query for data, and shadcn/ui and Tailwind for the controls. Apply it to public category pages, search results and compatibility lists.
-- [ ] Build shared table, toolbar, header, filters, pagination, column visibility, selection, export, loading, empty and error components. Keep admin actions permission-aware.
-- [ ] Enable manual server-side pagination, sorting and filtering. Supply the filtered row count and translate the zero-based UI index to the one-based API page.
-- [ ] Verify page sizes 10, 25, 50 and 100. Use stable IDs across pages, including distinct product variants. Define selection behavior when filters change.
-- [ ] Preserve CSV, Excel and printing. Clearly distinguish current page, selected rows and all filtered results. Verify export counts.
-- [ ] Preserve add, edit and publish workflows. Evaluate React Hook Form and Zod for forms. Add bulk actions or virtualization only where needed.
+- [x] Build the shared table, toolbar, filters, pagination, column visibility, selection, export, loading, empty and error components. Keep admin actions permission-aware.
+- [x] Enable manual server-side pagination and supported sorts and filters. Supply the filtered row count and translate the zero-based UI index to the one-based API page.
+- [x] Offer page sizes 10, 25, 50 and 100. Use stable row IDs, including disc variants. Keep selection across pages and clear it when filters change.
+- [x] Preserve selected-row CSV, Excel and printing. Provide a server-generated CSV of all filtered vehicles and verify the API's page, selected and all-matching CSV scopes.
+- [x] Preserve existing add, edit and publish actions. Verify representative vehicle and product writes, publication auditing and rollback in the backend contracts.
+- [ ] Move remaining public grid filters and sorts to the API where needed to page through results without fetching the full collection.
+- [ ] Verify all page sizes, selection, export counts and labels across pages in the browser. Confirm users can distinguish current-page, selected-row and all-filtered exports where offered.
+- [ ] Exercise add, edit and publish from the browser. Evaluate React Hook Form and Zod for forms. Add bulk actions or virtualization only where needed.
 - [x] Migrate the vehicle administration grid. Keep the existing add, edit, publish, and product assignment dialogs and use authenticated v2 pages for filters and sorting.
 - [x] Roll out TanStack Table and GoldFren-styled shadcn/ui across administration, including catalog products, manufacturers, accounts, manufacturer fitments and analytics reports.
 - [x] Retire the two legacy React grids.
@@ -361,26 +370,41 @@ Product, manufacturer and account grids use server-side paging, sorting and grou
 <a id="phase-12"></a>
 ## Phase 12 — CI, production cutover and recovery
 
-### Automated checks
+### Automated checks and backup operations
 
-- [ ] Run pytest and pytest-django against a disposable MySQL 9.7 instance in CI. Cover empty installation, previous-version upgrade, repeated deployment, imports, permissions, rollback and pooling.
-- [ ] Test CRUD operations, vehicle relationships, variant counts, filtering, uploads and exports. Compare results with known fixtures.
+- [x] Run the existing Django test suite on disposable MySQL 9.7. Verify fixture-based product writes, vehicle relationships, variant counts, filtering, uploads, permissions and exports.
+- [x] Rehearse a populated catalog upgrade and repeated deployment with the repository dataset. See [current branch verification](#current-branch-verification).
+- [x] Generate, checksum and restore a matching database and media backup in isolation. See the [foundation runbook](database-foundation.md#local-verification-record).
+- [ ] Run pytest and pytest-django against a disposable MySQL 9.7 instance in CI. Include the existing contracts and cover empty installation, previous-version upgrade, repeated deployment, imports, permissions, rollback and pooling.
 - [ ] Run Vitest and React Testing Library for components, and Playwright for public search, login, admin refresh, editing, exports and logout.
 - [ ] Add GitHub Actions checks for backend and frontend linting, tests, production builds and migration validation. Keep production credentials outside CI test jobs.
 - [ ] Automate backups for both databases and media. Configure retention, failure alerts and scheduled restore rehearsals.
 
 ### Release checklist
 
-Use a fresh copy of this checklist for each milestone. The clean database cutover steps apply to V2.0 and any later rebuild.
+Use a fresh copy of this checklist for each milestone. The clean database cutover steps apply to V2.0 and any later rebuild. Use the [database foundation runbook](database-foundation.md#baseline-and-production-installation) for import and restore commands.
 
-- [ ] Rehearse on an isolated production-like copy. Verify migrations, data, accounts, media, performance, rollback and expected downtime.
-- [ ] Record release revision, image versions, backup locations, verification results, maintenance window, responsible operator and rollback triggers.
-- [ ] Prepare the new environment alongside the existing deployment. Keep only the original environment writable until the final synchronization.
-- [ ] Pause writes, imports and background jobs. Capture the final consistent data and media snapshot. Import or reconcile changes since rehearsal exactly once.
-- [ ] Repeat validation after the final synchronization. Check counts, account mappings, representative joins, permissions, media, login, editing and public search.
-- [ ] Switch traffic after validation. Run smoke tests before reopening writes. Monitor API errors, p95 latency, database connections, slow queries, disk usage and backup status.
-- [ ] If checks fail before writes resume, route traffic back to the untouched stack. If writes have resumed, pause them and reconcile new changes before any rollback.
-- [ ] Retain the old environment and backups through the agreed recovery period. Verify restoration from the new deployment and document the release outcome.
+#### Before the production rehearsal
+
+- [ ] Select the release revision and record its image versions. Prepare an isolated production Compose project with fresh volumes, separate secrets and available ports. Check TLS and confirm which external integrations the rehearsal will exercise.
+- [ ] Complete the live deployment and account inventories. Record current schema, catalog and account baselines, and agree on smoke and performance targets. See [Phase 0](#phase-0) and [Phase 4](#phase-4).
+- [ ] Approve the role policy and intended grants for retained accounts. Confirm the plan to rotate or retire the exposed legacy database credential and update affected integrations. Verify which account will perform production administration. See [Phase 7](#phase-7).
+- [ ] Obtain a fresh, approved, consistent rehearsal snapshot of both live databases and matching uploads. Verify checksums and off-host retention. Identify the rehearsal operator, recovery targets and rollback triggers.
+
+#### Production rehearsal required before cutover
+
+- [ ] Restore and import the rehearsal snapshot into the isolated project using the selected release images. Reconcile schema, counts, IDs, variants, ownership, permissions and uploaded media. Run the media audit and apply the approved `219-003F` repair only if the snapshot still references the missing vector.
+- [ ] Test representative login and account permissions, catalog search and detail pages, editing and publication, vehicle assignments, uploads and exports through production Nginx. Include the [direct API permission checks](#phase-7), [admin browser checks](#phase-9) and [cross-page export checks](#phase-11). Compare timings and browser transfers with the baseline.
+- [ ] Verify backup creation and restoration and rehearse rollback. Record restore duration, expected downtime, results and any corrections. Repeat affected checks if the release revision or deployment configuration changes.
+- [ ] Approve the maintenance window, responsible operator, rollback authority and go/no-go criteria. Confirm production secrets, TLS, account grants, session reset and integrations. Verify legacy credential rotation or retirement and the backup destination, retention and failure alerts.
+
+#### Live cutover
+
+- [ ] Prepare the new environment alongside the existing deployment. Keep the existing deployment as the sole writer until the maintenance window. Pause writes, imports, uploads and background jobs, then capture and checksum a fresh paired snapshot of both databases and media.
+- [ ] Restore the final backup in isolation and import or reconcile the final snapshot into the new environment exactly once. Repeat the catalog, account and media reconciliation. Apply the `219-003F` repair only if the final snapshot still has the same missing reference.
+- [ ] Verify representative retained users and the production Internal superuser can sign in with their own credentials. Check intended permissions, historical ownership and representative reads and edits. Switch traffic after validation and run production smoke checks before reopening writes.
+- [ ] Monitor API errors, p95 latency, database connections, slow queries, disk usage and backup status. Route traffic back to the original stack if checks fail before writes resume. After writes resume, pause them and reconcile new changes before any rollback.
+- [ ] Retain the old environment and backups through the agreed recovery period. Verify a restore from the new deployment and record the release outcome.
 
 **Complete when** the release meets the agreed baseline, data checks pass, backups are running and recovery has been rehearsed.
 

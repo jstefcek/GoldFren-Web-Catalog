@@ -13,22 +13,35 @@ import Footer from "/src/layouts/Footer";
 import ProtectedRoute from "./utils/ProtectedRoutes";
 import { RouteErrorBoundary, RouteLoading } from "./utils/RouteState";
 
-// Pages
-import SortimentPage from "./pages/Sortiment_Page";
-import CatalogCategories from "./pages/CatalogCategories";
-import ProductDetail from "./pages/ProductDetail";
 import { productLinks } from "./layouts/HeaderConfig/menuItemsConfig";
 import Home from "/src/pages/Home";
-import Contact from "./pages/Contact";
-import News from "./pages/News";
 import NotFound from "./pages/NotFoundPage";
-import Login from "./pages/Login";
-import CookiesPolicy from "./pages/Cookies/CookiesPolicy";
 
 // Import authContext for user authentication
 import { AuthProvider } from "./services/authContext";
 
 const discCategory = productLinks.find(({ label }) => label === "kotouce");
+
+const SortimentPage = lazy(() => import("./pages/Sortiment_Page"));
+const CatalogCategories = lazy(() => import("./pages/CatalogCategories"));
+const ProductDetail = lazy(() => import("./pages/ProductDetail"));
+const Contact = lazy(() => import("./pages/Contact"));
+const News = lazy(() => import("./pages/News"));
+const Login = lazy(() => import("./pages/Login"));
+const CookiesPolicy = lazy(() => import("./pages/Cookies/CookiesPolicy"));
+const AdminRoutes = lazy(() => import("./admin/AdminRoutes"));
+
+function PageOutlet() {
+  const { pathname } = useLocation();
+  const { t } = useTranslation();
+  return (
+    <RouteErrorBoundary key={pathname} message={t("error.loading_failed")} retryLabel={t("error.retry")}>
+      <Suspense fallback={<RouteLoading />}>
+        <Outlet />
+      </Suspense>
+    </RouteErrorBoundary>
+  );
+}
 
 // Main layout with header and footer
 function MainLayout() {
@@ -49,7 +62,7 @@ function MainLayout() {
     <div data-public-shell className="min-h-screen flex flex-col">
       <Header />
       <main className="flex-grow">
-        <Outlet />
+        <PageOutlet />
       </main>
       <Footer />
     </div>
@@ -60,13 +73,10 @@ function MainLayout() {
 const CleanLayout = () => (
   <div className="min-h-screen">
     <main className="flex-grow">
-      <Outlet />
+      <PageOutlet />
     </main>
   </div>
 );
-
-// Keep the dashboard entry point behind the session guard.
-const AdminRoutes = lazy(() => import("./admin/AdminRoutes"));
 
 function App() {
   const { t } = useTranslation();

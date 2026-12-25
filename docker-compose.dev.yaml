@@ -119,7 +119,6 @@ services:
       - static_volume:/goldfren/static
       - ./Backend/Keys:/goldfren/Keys:ro
       - django_cache:/tmp/django_cache
-      - ./logs:/goldfren/logs
     depends_on:
       goldfren_mysql:
         condition: service_healthy
@@ -130,13 +129,18 @@ services:
       - mynetwork
     healthcheck:
       test:
-        - CMD-SHELL
+        - CMD
+        - python
+        - -c
         - >-
-          python manage.py database_ready &&
-          python -c 'import socket; socket.create_connection(("127.0.0.1", 8000), timeout=3).close()'
+          from http.client import HTTPConnection;
+          connection = HTTPConnection("127.0.0.1", 8000, timeout=8);
+          connection.request("GET", "/readyz/");
+          raise SystemExit(connection.getresponse().status != 204)
       interval: 30s
       timeout: 10s
       retries: 5
+      start_period: 75s
 
   # Frontend service (React)
   # This service is used to run the React frontend application

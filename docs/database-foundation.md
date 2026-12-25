@@ -12,7 +12,9 @@ docker compose --env-file .env.dev -f docker-compose.dev.yaml up
 
 A local `.env.dev` is optional. Omit `--env-file .env.dev` when using defaults. See [the example](../.env.example) for settings. Development defaults apply to its own MySQL volume only. If that volume was initialized with custom passwords, set the corresponding `GOLDFREN_DEV_MYSQL_<ROLE>_PASSWORD` variables to those values. Set `GOLDFREN_WEB_PORT` when port 80 is already in use.
 
-Production explicitly uses `docker compose --env-file .env.prod -f docker-compose.prod.yaml`. Production builds React into the Nginx image, so each deployment serves the assets from that build. Both files default to project name `goldfren`. Use a unique `-p` and free HTTP ports for any rehearsal on the same Docker host as another instance. Keep the existing deployment and its volumes available for rollback.
+Production uses `docker compose --env-file .env.prod -f docker-compose.prod.yaml` with BuildKit enabled. Compose builds the Django admin assets from the backend image and packages them with the React build and server configuration in the Nginx image. Rebuild Nginx when its configuration, Vite settings, or Django static dependencies change. Leave `VITE_API_URL` empty to use the site's HTTPS origin. Both files default to project name `goldfren`. Give the rehearsal a unique project name and use an isolated host or override both published ports. Keep the existing deployment and its volumes available for rollback.
+
+Before starting Nginx, confirm that `nginx/certbot/conf/live/catalog.goldfren.cz/` contains a readable `fullchain.pem` and `privkey.pem`, with valid symlinks to the Certbot archive. The certificate must cover the HTTPS hostnames served by the site. Nginx mounts the certificate tree and challenge webroot read-only. Use `dc logs backend nginx goldfren_mysql` for production logs. The backend health check sends a local HTTP request that exercises both database aliases. Startup also verifies that the production catalog and account imports are complete.
 
 The three GoldFren MySQL accounts have these scopes:
 
@@ -25,6 +27,34 @@ The three GoldFren MySQL accounts have these scopes:
 The runtime credential covers both schemas. Django still routes core and catalog queries through their respective aliases. `Docker/mysql/01-goldfren.sh` provisions a fresh volume and `Docker/mysql/backup.sh` runs the optional backup job. An existing database retains its existing logins until an administrator changes them. Rehearse on a fresh volume or migrate the accounts explicitly without deleting the original volume.
 
 The one-shot job uses the backend image and a direct connection. It takes a server-wide MySQL advisory lock, applies migrations to each alias, then checks the physical schema and views. Django records the migration graph on each alias and the router controls which operations execute there. The backend waits for job success and checks its configured runtime route before starting. Production also requires a completed snapshot import and an active Internal superuser.
+
+## Automatic TLS reload after renewal
+
+On the Linux production host, install the systemd units once from the deployed checkout. The unit instance identifies the checkout by its absolute path. If production uses a custom Compose project name, set `COMPOSE_PROJECT_NAME` in `.env.prod` so the watcher and deployment use the same project.
+
+```sh
+checkout=$(pwd -P)
+watch_unit=$(systemd-escape --path --template=goldfren-nginx-reload@.path "$checkout")
+reload_unit=$(systemd-escape --path --template=goldfren-nginx-reload@.service "$checkout")
+
+sudo install -d -m 0700 nginx/certbot/reload
+sudo install -D -m 0755 Docker/certbot/reload-nginx.sh /usr/local/libexec/goldfren-reload-nginx
+sudo install -m 0644 Docker/certbot/goldfren-nginx-reload@.path Docker/certbot/goldfren-nginx-reload@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now "$watch_unit"
+docker compose --env-file .env.prod -f docker-compose.prod.yaml up -d --no-deps certbot
+```
+
+Certbot writes a marker after renewing the certificate lineage that Nginx serves. The host checks `nginx -t`, sends a graceful reload, and removes the markers it processed. A failed check or reload leaves the markers queued and systemd retries after one minute. Docker control stays on the host.
+
+To exercise the notification and reload using the current certificate, invoke the hook manually and check the service journal. This does not request or renew a certificate.
+
+```sh
+docker compose --env-file .env.prod -f docker-compose.prod.yaml exec -T certbot \
+  env RENEWED_LINEAGE=/etc/letsencrypt/live/catalog.goldfren.cz \
+  /bin/sh /usr/local/libexec/goldfren-mark-renewal
+sudo journalctl -u "$reload_unit" -n 20 --no-pager
+```
 
 ## Baseline and production installation
 
@@ -69,7 +99,7 @@ dc run --rm goldfren_migration python manage.py provision_superuser "$ADMIN_USER
 dc up -d --build
 ```
 
-Run the front-disc repair only if the final snapshot still has the same missing reference. The command checks the product ID, part number and assigned filename. The superuser prompt validates the password and creates a new Internal account after reserving historical IDs. Development can use the same commands with an empty fixture and an explicitly approved placeholder map for repository IDs 1–3. Existing accounts with both groups keep the External login payload. Users with neither group receive HTTP 401. Account and catalog import reruns accept the identical source and preserve subsequent changes. A different source requires reconciliation and a clean target.
+Run the front-disc repair only if the final snapshot still has the same missing reference. The command checks the product ID, part number and assigned filename. The superuser prompt validates the password and creates a new Internal account after reserving historical IDs. Development can use the same commands with an empty fixture and an explicitly approved placeholder map for repository IDs 1–3. Accounts with both groups receive Internal access. Active superusers can sign in without a group assignment, and ordinary users with neither group receive HTTP 401. Account and catalog import reruns accept the identical source and preserve subsequent changes. A different source requires reconciliation and a clean target.
 
 Before switching traffic, compare the copied media with the verified source archive and resolve catalog references:
 
@@ -78,7 +108,7 @@ dc run --rm -v "$VERIFIED_EXTRACTED_MEDIA:/source-media:ro" backend \
   python manage.py audit_media --source /source-media
 ```
 
-Add `--details` and redirect output to protected storage to see the paths behind any reported counts. Confirm representative product and vehicle reads, variants, publication totals, relation counts, and media URLs through Nginx. Use the [release checklist](migration-plan.md#phase-12) before switching traffic. Rotate the exposed legacy database credential on the old installation, remove its grants when it retires, and update any authorized integrations still using it. Resolve the upload and publication authorization findings in [Phase 7](migration-plan.md#phase-7) before the production release.
+Add `--details` and redirect output to protected storage to see the paths behind any reported counts. Confirm representative product and vehicle reads, variants, publication totals, relation counts, and media URLs through Nginx. Use the [release checklist](migration-plan.md#release-checklist) before switching traffic. Rotate the exposed legacy database credential on the old installation, remove its grants when it retires, and update any authorized integrations still using it. Confirm the production role policy and verify publication and upload permissions as described in [Phase 7](migration-plan.md#phase-7).
 
 ## Backup, restore and recovery
 
@@ -123,3 +153,12 @@ Run the migration validation job after restoring both files. For failed initial 
 - A fresh install with the three-account setup verified the socket-local administrator, migration grants, runtime DDL denial, backup, production snapshot import and restart.
 - A logical backup of both V2.0 schemas and matching fixture media verified against its checksums and restored to a separate project. The restored disc view, admin history and configuration edit matched.
 - Production account sign-in, actual data and media reconciliation, off-host retention, and production timing and rollback sign-off are pending.
+
+## Production stack rehearsal with repository data
+
+- On 2026-12-25, the development and production Compose images built locally. The production rehearsal used ARM64, disposable MySQL 9.7.4.1, a catalog snapshot exported from the repository dataset, a test Internal superuser and a local test certificate.
+- All 47 Django tests passed. Nginx served the HTTP challenge path, HTTPS over HTTP/2, compressed static assets, the framed search page, Django admin assets, the paginated API and a test media upload. Django's deploy check reported only its HSTS and HTTPS redirect warnings. The rehearsal verified both controls at Nginx.
+- Chrome verified a public product deep link, the React admin sign-in and refresh flow, and recovery after a missing lazy JavaScript chunk. Initial compressed JS and CSS in the Vite entry's static dependency graph dropped from 285 KB to 270 KB.
+- Django readiness returned HTTP 503 during a MySQL stop and 204 after MySQL recovered. Nginx reached a replacement backend at a new Docker IP without restarting. Development Nginx also served Vite, the paginated API and Django admin assets.
+- The production backup job generated checksums that verified for both database dumps and the archive containing the test upload.
+- Repeat the release checks against the approved production snapshot and deployment settings before switching traffic. [Release checklist](migration-plan.md#release-checklist)

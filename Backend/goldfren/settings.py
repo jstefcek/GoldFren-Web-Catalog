@@ -5,7 +5,6 @@ from dotenv import load_dotenv
 import os
 from pathlib import Path
 from django.utils.translation import gettext_lazy as _
-import logging
 
 from .database import databases
 
@@ -216,9 +215,7 @@ LOCALE_PATHS = [
 # Static files (CSS, JavaScript, Images)
 STATIC_URL = '/static/'
 STATIC_ROOT = os.path.join(BASE_DIR, 'static')
-STATICFILES_DIRS = [
-    os.path.join(BASE_DIR, 'staticfiles'),  
-]
+STATICFILES_DIRS = [BASE_DIR / "staticfiles"] if (BASE_DIR / "staticfiles").is_dir() else []
 
 # Default primary key field type
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
@@ -226,10 +223,6 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # Media files
 MEDIA_URL = '/GoldFren_Media/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'GoldFren_Media')
-
-# Logging configuration
-LOG_DIR = Path("/goldfren/logs")
-LOG_DIR.mkdir(parents=True, exist_ok=True)
 
 LOGGING = {
     "version": 1,
@@ -241,48 +234,31 @@ LOGGING = {
             "style": "{",
             "datefmt": "%Y-%m-%d %H:%M:%S",
         },
-        "simple": {
-            "format": "{levelname} {message}",
-            "style": "{",
-        },
     },
 
     "handlers": {
-        "file_django": {
-            "level": "INFO",
-            "class": "logging.handlers.TimedRotatingFileHandler",
-            "filename": str(LOG_DIR / "django.log"),
-            "when": "midnight",              # Rotate every midnight
-            "backupCount": 14,               # Keep 14 days of logs
-            "formatter": "verbose",
-            "encoding": "utf-8",
-        },
         "console": {
             "class": "logging.StreamHandler",
-            "formatter": "simple",
+            "formatter": "verbose",
         },
     },
 
     "loggers": {
         "django": {
-            "handlers": ["file_django", "console"],
+            "handlers": ["console"],
             "level": "INFO",
-            "propagate": True,
+            "propagate": False,
         },
         "django.request": {
-            "handlers": ["file_django", "console"],
             "level": "ERROR",
-            "propagate": False,
         },
         "django.db.backends": {
-            "handlers": ["file_django"],
             "level": "ERROR",
-            "propagate": False,
         },
     },
 
     "root": {
-        "handlers": ["file_django", "console"],
+        "handlers": ["console"],
         "level": "INFO",
     },
 }

@@ -13,9 +13,6 @@ RUN apk add --no-cache mariadb-connector-c \
 COPY ./Backend /goldfren
 COPY ./SQL /goldfren-dataset
 
-# Create logs directory
-RUN mkdir -p /goldfren/logs
-
 # Expose Django port
 EXPOSE 8000
 

@@ -10,6 +10,13 @@ CATALOG_DB = "catalog"
 DATABASE_LOCK = "goldfren:v2:deployment"
 
 
+def check_runtime_databases():
+    with connections[CORE_DB].cursor() as cursor:
+        cursor.execute("SELECT id FROM auth_user LIMIT 0")
+    with connections[CATALOG_DB].cursor() as cursor:
+        cursor.execute("SELECT kod FROM c_sortiment LIMIT 0")
+
+
 def password(name):
     prefix = f"GOLDFREN_MYSQL_{name.upper()}"
     path = Path(os.getenv(f"{prefix}_FILE", f"/run/secrets/mysql_{name}"))

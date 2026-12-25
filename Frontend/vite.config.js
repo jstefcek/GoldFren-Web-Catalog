@@ -22,16 +22,12 @@ export default defineConfig({
   },
 
   build: {
-    // Target configuration for optimized builds
-    target: 'esnext',
-
     // Source map and CSS code splitting configuration for better performance
     sourcemap: false,
     cssCodeSplit: true,
 
     // Performance optimizations for production builds
     reportCompressedSize: false,
-    chunkSizeWarningLimit: 1500,
     assetsInlineLimit: 4096,
     modulePreload: { polyfill: true },
 

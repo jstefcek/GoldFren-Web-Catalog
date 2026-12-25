@@ -5,7 +5,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import DatabaseError, connections
 
 from Accounts.models import AccountImport
-from goldfren.database import CATALOG_DB, CORE_DB
+from goldfren.database import CATALOG_DB, check_runtime_databases
 
 
 class Command(BaseCommand):
@@ -29,15 +29,12 @@ class Command(BaseCommand):
                 time.sleep(2)
 
     def check_databases(self, installed):
-        with connections[CORE_DB].cursor() as cursor:
-            cursor.execute("SELECT id FROM auth_user LIMIT 0")
-        with connections[CATALOG_DB].cursor() as cursor:
-            cursor.execute("SELECT kod FROM c_sortiment LIMIT 0")
-            if installed:
+        check_runtime_databases()
+        if installed:
+            with connections[CATALOG_DB].cursor() as cursor:
                 cursor.execute("SELECT completed FROM catalog_import WHERE id = 1 AND source = 'snapshot'")
                 if cursor.fetchone() != (1,):
                     raise CommandError("A completed production catalog snapshot is required.")
-        if installed:
             if not AccountImport.objects.filter(pk=1).exists():
                 raise CommandError("The production account and history import is required.")
             if not get_user_model().objects.filter(

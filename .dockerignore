@@ -2,10 +2,12 @@
 **/node_modules
 **/dist
 **/__pycache__
-.env*
+**/.env*
+**/.venv
 .secrets
 backups
 logs
+nginx/certbot
 djangocache
 Backend/Keys
 Backend/GoldFren_Media

@@ -1,0 +1,12 @@
+[Unit]
+Description=Reload GoldFren Nginx after certificate renewal in %f
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%f
+ExecStart=/usr/local/libexec/goldfren-reload-nginx
+Restart=on-failure
+RestartSec=1min
+TimeoutStartSec=45s
