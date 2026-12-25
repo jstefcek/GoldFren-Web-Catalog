@@ -3,6 +3,9 @@ from dataclasses import dataclass
 from Components.MySQL import catalog_cursor, fetch_records
 
 
+GRID_DECIMAL_FIELDS = {"prumer", "roztec_brzdic", "od", "hd", "id", "thk"}
+
+
 def ordering_fields(fields):
     """Build the public ascending and descending choices for a fixed set of fields."""
     return tuple(value for field in fields for value in (field, f"-{field}"))
@@ -21,6 +24,33 @@ def group_grid_filters(filters):
     for column, term in filters:
         grouped.setdefault(column, []).append(term)
     return grouped
+
+
+def grid_query(listing, fields, grid_filters, *, ordering=None, public=False):
+    """Apply literal OR terms within each column and AND between column groups."""
+    if not grid_filters and ordering is None:
+        return listing
+    conditions = []
+    params = list(listing.params)
+    term_sql = "CAST(LOWER(%s) AS BINARY)" if public else "LOWER(%s)"
+    for column, terms in group_grid_filters(grid_filters).items():
+        columns = fields if column == "all" else (column,)
+        tests = []
+        for field in columns:
+            value = f"CAST({field} AS DOUBLE)" if public and field in GRID_DECIMAL_FIELDS else field
+            expression = f"COALESCE(CAST({value} AS CHAR), '')"
+            if field == "publikovat":
+                expression = f"CASE WHEN {field} THEN 'true 1' ELSE 'false 0' END"
+            text = f"LOWER({expression})"
+            if public:
+                # Match the browser's case-folded literal text, including accents.
+                text = f"CAST({text} AS BINARY)"
+            tests.extend(f"LOCATE({term_sql}, {text}) > 0" for _ in terms)
+            params.extend(terms)
+        conditions.append("(" + " OR ".join(tests) + ")")
+    where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+    sql = f"SELECT * FROM ({listing.sql}) AS grid{where}"
+    return CatalogQuery(sql, tuple(params), listing.columns, ordering or listing.ordering)
 
 
 def catalog_rows(rows):

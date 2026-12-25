@@ -223,7 +223,7 @@ function CatalogGrid({
     else url.setPage(next.pageIndex + 1);
   };
 
-  // Read just the requested API page when the backend can apply the current sort and filters.
+  // Remote grids receive one filtered, sorted page from the API.
   const table = useTable({
     features,
     data, columns, getRowId,
@@ -243,9 +243,9 @@ function CatalogGrid({
       }
       setSelection({ filters: filterScope, rows: selected });
     },
-    manualFiltering: Boolean(serverPage),
-    manualSorting: Boolean(serverPage),
-    manualPagination: listAll || Boolean(serverPage),
+    manualFiltering: remote,
+    manualSorting: remote,
+    manualPagination: listAll || remote,
     rowCount: serverPage?.count,
     enableMultiSort: false,
     enableSortingRemoval: false,

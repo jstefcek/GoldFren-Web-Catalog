@@ -350,6 +350,59 @@ class CatalogMySQLContracts(TestCase):
         self.assertEqual(page["data"][0]["row_id"], "compatibility:desticky:1:1")
         self.assertEqual(page["data"][0]["pozice_nazev"], "Front, Rear")
 
+    def test_public_grids_filter_and_sort_the_displayed_fields_before_paging(self):
+        client = APIClient()
+        base = "/api/goldfren/v2/"
+        with catalog_cursor() as cursor:
+            cursor.execute("UPDATE d_desticka SET material = 'Metal', oem_cisla = 'OEM%_1' WHERE kod = 1")
+            cursor.execute("UPDATE d_desticka SET material = 'Resin', oem_cisla = 'ČÁST42' WHERE kod = 2")
+            cursor.execute("INSERT INTO c_vozidlo_desticka (vozidlo, desticka, pozice) VALUES (1, 1, 2), (2, 2, 2)")
+            cursor.execute("UPDATE d_kotouce SET od = 10.10 WHERE kod = 1")
+
+        products = base + "desticky/filter/"
+        params = {
+            "grid_filters": json.dumps([
+                ["pozice", "rear"], ["material", "MET"], ["material", "res"], ["all", "oem"], ["all", "část"],
+            ]),
+            "ordering": "-material",
+            "page_size": 1,
+        }
+        first = client.get(products, params)
+        self.assertEqual(first.status_code, 200)
+        page = first.json()
+        self.assertEqual((page["count"], page["total_pages"]), (2, 2))
+        self.assertEqual([row["row_id"] for row in page["data"]], ["desticky:2"])
+        next_url = urlsplit(page["next"])
+        self.assertEqual(parse_qs(next_url.query)["grid_filters"], [params["grid_filters"]])
+        second = client.get(f"{next_url.path}?{next_url.query}").json()
+        self.assertEqual([row["row_id"] for row in second["data"]], ["desticky:1"])
+        literal = client.get(products, {"grid_filters": '[["oem_cisla","%_"]]'}).json()
+        self.assertEqual([row["row_id"] for row in literal["data"]], ["desticky:1"])
+        unaccented = client.get(products, {"grid_filters": '[["oem_cisla","cast42"]]'}).json()
+        self.assertEqual(unaccented["count"], 0)
+        self.assertEqual(client.get(products, {"grid_filters": '[["aktualizoval","1"]]'}).status_code, 400)
+
+        discs = base + "kotouce/"
+        measurement = client.get(discs, {"grid_filters": '[["od","10.1"]]', "page_size": 1})
+        self.assertEqual(measurement.status_code, 200)
+        self.assertEqual(measurement.json()["count"], 2)
+        zeros = client.get(discs, {"grid_filters": '[["od",".00"]]'}).json()
+        self.assertEqual(zeros["count"], 0)
+
+        compatibility = base + "desticky/1/compatibility/"
+        vehicles = client.get(compatibility, {
+            "grid_filters": '[["kategorie_nazev","motocykl"],["pozice_nazev","rear"]]',
+            "ordering": "-pozice_nazev",
+            "page_size": 1,
+        })
+        self.assertEqual(vehicles.status_code, 200)
+        self.assertEqual(vehicles.json()["count"], 2)
+        self.assertEqual(vehicles.json()["data"][0]["pozice_nazev"], "Rear")
+        grouped = client.get(compatibility, {"grid_filters": '[["pozice_nazev","Front, Rear"]]'}).json()
+        self.assertEqual([row["row_id"] for row in grouped["data"]], ["compatibility:desticky:1:1"])
+        hidden = client.get(compatibility, {"grid_filters": '[["pozice_nazev","Hidden"]]'}).json()
+        self.assertEqual(hidden["count"], 0)
+
     def test_csv_page_all_and_selected_modes_share_the_grid_visibility_and_filters(self):
         """Verify public export denial, page parity, selected IDs and spreadsheet text handling."""
         base = "/api/goldfren/v2/"

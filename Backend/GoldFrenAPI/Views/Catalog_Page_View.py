@@ -11,17 +11,20 @@ from GoldFrenAPI.Authentication.Auth_Permissions import (
     IsInternalUser, has_account_permission, has_catalog_access, include_unpublished,
 )
 from GoldFrenAPI.Repositories.admin_lists import (
-    MANUFACTURER_GRID_FIELDS, PRODUCT_GRID_FIELDS, REPORT_FIELDS, admin_manufacturers_query,
+    MANUFACTURER_GRID_FIELDS, REPORT_FIELDS, admin_manufacturers_query,
     admin_product_detail, admin_products_query, manufacturer_report_query,
 )
+from GoldFrenAPI.Repositories.catalog_page import grid_query
 from GoldFrenAPI.Repositories.discs import disc_detail, disc_query
-from GoldFrenAPI.Repositories.products import news_query, product_query
+from GoldFrenAPI.Repositories.products import PRODUCT_GRID_FIELDS, news_query, product_query, public_product_grid_fields
 from GoldFrenAPI.Repositories.vehicle_lists import (
-    ADMIN_VEHICLE_FIELDS, admin_vehicle_detail, admin_vehicles_query, fitments_query, manufacturers_query, vehicles_query,
+    ADMIN_VEHICLE_FIELDS, COMPATIBILITY_GRID_FIELDS, admin_vehicle_detail, admin_vehicles_query,
+    fitments_query, manufacturers_query, vehicles_query,
 )
 from GoldFrenAPI.Repositories.vehicles import PRODUCT_RELATIONS
 from GoldFrenAPI.Serializers.catalog_page import (
-    AdminVehiclePageSerializer, CatalogIDField, ExportSelectionSerializer, FitmentPageSerializer, ManufacturerPageSerializer,
+    AdminVehiclePageSerializer, CatalogIDField, CompatibilityPageSerializer, ExportSelectionSerializer,
+    FitmentPageSerializer, ManufacturerPageSerializer,
     GridPageSerializer, NewsPageSerializer, ProductPageSerializer, UserPageSerializer, VehiclePageSerializer,
 )
 from GoldFrenAPI.Services.catalog_export import csv_download
@@ -142,15 +145,23 @@ def request_listing(request, resource, category, exporting, **route_filters):
         context["grid_fields"] = ADMIN_VEHICLE_FIELDS
     elif resource == "users":
         context["grid_fields"] = ACCOUNT_GRID_FIELDS
+
+    public_grid_fields = ()
     if resource == "products":
         serializer_class = ProductPageSerializer
         build_query = disc_query if category == "kotouce" else product_query
+        public_grid_fields = public_product_grid_fields(category, route_filters.get("fitments_only", False))
         if category != "kotouce":
             access["category"] = category
     else:
         serializer_class, build_query = LISTINGS[resource]
         if resource == "sortiment":
             access["category"] = category
+            if route_filters.get("group_positions"):
+                serializer_class = CompatibilityPageSerializer
+                public_grid_fields = COMPATIBILITY_GRID_FIELDS
+    if public_grid_fields:
+        context["grid_fields"] = public_grid_fields
 
     serializer = serializer_class(data=query, context=context)
     unknown = query.keys() - serializer.fields.keys()
@@ -160,8 +171,10 @@ def request_listing(request, resource, category, exporting, **route_filters):
     filters = dict(serializer.validated_data)
     page = filters.pop("page")
     size = filters.pop("page_size")
+    grid_filters = filters.pop("grid_filters") if public_grid_fields else ()
     filters.update(route_filters)
-    return page, size, build_query(**filters, **access)
+    listing = build_query(**filters, **access)
+    return page, size, grid_query(listing, public_grid_fields, grid_filters, public=True)
 
 
 def listing_failed(error):

@@ -19,6 +19,9 @@ FITMENT_COLUMNS = (
     "row_id", "sortiment", "vozidlo", "vyrobce", "model", "kod", "cislo_dilu", "pozice", "pozice_nazev",
     "publikovat", "kategorie_nazev", "subkategorie_nazev", "oznaceni_vozidla", "objem", "rok_od", "rok_do",
 )
+COMPATIBILITY_GRID_FIELDS = (
+    "vyrobce", "kategorie_nazev", "subkategorie_nazev", "oznaceni_vozidla", "objem", "rok_od", "rok_do", "pozice_nazev",
+)
 
 
 ADMIN_VEHICLE_FIELDS = {

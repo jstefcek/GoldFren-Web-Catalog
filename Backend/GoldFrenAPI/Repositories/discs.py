@@ -3,7 +3,6 @@ from GoldFrenAPI.Repositories.catalog_page import CatalogQuery, order_by
 from GoldFrenAPI.Repositories.products import add_fitment_filter, add_range_filters, fitment_positions
 
 
-DISC_ORDERING = ("cislo_dilu", "-cislo_dilu", "od", "-od", "thk", "-thk")
 DISC_COLUMNS = (
     "row_id", "kod", "varianta_kod", "cislo_dilu", "kategorie", "typ",
     "obrazek", "vektor", "od", "hd", "id", "thk", "publikovat",

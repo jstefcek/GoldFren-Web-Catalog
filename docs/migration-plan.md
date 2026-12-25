@@ -36,7 +36,7 @@ Transactional vehicle assignments and adapter edits, catalog visibility controls
 
 ### V2.3 — Data grids and release validation · 8–15 days
 
-- [ ] [Phase 11 — TanStack Table and shadcn/ui](#phase-11) · 5–10 days · Grid rollout complete, public full-collection fallback and browser checks pending
+- [ ] [Phase 11 — TanStack Table and shadcn/ui](#phase-11) · 5–10 days · Grid rollout complete, browser workflow and export checks pending
 - [ ] [Phase 12 — CI, production cutover and recovery](#phase-12) · 3–5 days
 
 ### Follow-up work
@@ -278,16 +278,18 @@ List endpoints under `/api/goldfren/v2/` return `data`, `count`, `page`, `page_s
 | `ordering` | Prefix an allowed sort field with `-` for descending order. Record IDs break ties. |
 | `search` | Match a literal substring, up to 255 characters. Search uses the part number, vehicle or manufacturer name, or account details, depending on the list. |
 | `states` | Include both publication states when set to `true` by an active Internal user or superuser. Account lists use `is_active`. |
+| `grid_filters` | Product listings, product searches and product compatibility accept JSON pairs such as `[["material","organic"],["material","sintered"],["all","123"]]`. Terms in the same column are alternatives. Each column group must match. `all` searches the fields displayed by the grid. |
 
 A valid search with zero results returns page 1 with an empty `data` array and `total_pages: 0`. Invalid filters, sorts or page bounds return HTTP 400. Each result includes a stable `row_id` for selection and exports.
 
 | List path under `/api/goldfren/v2/` | Domain filters and ordering |
 | --- | --- |
 | `adaptery/`, `brzdice/`, `desticky/`, `hadicky/`, `kotouce/`, `prislusenstvi/`, `pumpy/` | Filter by `kategorie` or a fitment `pozice` label. Additional filters include `typ`, `typ_uchyceni`, pad `material`, `oem_cisla`, `konkurence` and measurement bounds specific to the product. Default sort is `cislo_dilu`. Discs also support `od` and `thk`, other products support `kod` and their measurement fields. |
-| `<product>/filter/` | Use the same filters. Search results require a matching vehicle fitment, except for accessories, whose search covers all visible accessories. Disc bounds are `vnejsi_prumer_min/max`, `roztecny_prumer_min/max`, `vnitrni_prumer_min/max` and `tloustka_min/max`. |
+| `<product>/filter/` | Use the same filters and sort by grid fields, including the displayed `pozice` labels. Search results require a matching vehicle fitment, except for accessories, whose search covers all visible accessories. Disc bounds are `vnejsi_prumer_min/max`, `roztecny_prumer_min/max`, `vnitrni_prumer_min/max` and `tloustka_min/max`. |
 | `vozidla/`, `vozidla/kategorie/`, `vozidla/filter/` | Filter by `kategorie`, `vyrobce`, `subkategorie`, `objem`, `model` or `rok_vyroby`. Sort by `vyrobce` (default), `model`, `objem`, `rok_od` or `kod`. The `kategorie_kod` alias accepts a category slug or ID. |
 | `vozidla/vyrobce/` | Filter by `kategorie`, sort by `nazev` (default) or `kod`. |
 | `vozidla/<id>/sortiment/<product>/`, `<product>/<id>/vozidla/`, `sortiment/?vyrobce_kod=<id>` | Return one row for each vehicle, product and position assignment. Filter by `vyrobce` or position ID `pozice`. Sort by `cislo_dilu` (default), `vyrobce`, `model`, `pozice` or `vozidlo`. Assignment management routes include internal-only available positions. |
+| `<product>/<id>/compatibility/` | Return one row per vehicle. Filter and sort by displayed compatibility fields such as `kategorie_nazev`, `oznaceni_vozidla`, `rok_do` and the grouped position labels in `pozice_nazev`. |
 | `users/` | Filter by `group` or `is_active`. Sort by `username` (default), `last_name`, `email`, `date_joined` or `last_login`. |
 
 Use `kotouce/<kod>/` for base disc details and `kotouce/variants/<varianta_kod>/` for a specific variant. The v2 API also exposes the existing product, vehicle and manufacturer writes, account operations, login, media uploads and metrics reports. The frontend grids use v2, and legacy list routes remain available while existing consumers transition.
@@ -337,7 +339,7 @@ The React dashboard uses `/admin/*`, and Django administration uses `/django-adm
 - [ ] Finish and verify invalidation of affected lists, details and statistics after edits, including public compatibility results after vehicle assignment changes.
 - [ ] Test rapid filtering, back and forward navigation, session expiry, empty results, failed requests and recovery.
 
-Public product lists, detail and variants, vehicle compatibility, both home search modes, and the migrated administration grids use TanStack Query. Public grids use v2 pages for normal pagination and part-number filtering. Advanced filters and sorts outside the API contract still fetch the full matching collection across v2 pages for local processing. Public CSV, Excel and printing continue to use selected rows across pages.
+Public product lists, detail and variants, vehicle compatibility, both home search modes, and the migrated administration grids use TanStack Query. Product listings, product search results and compatibility grids request a single v2 page for each filter, sort or page change. Public CSV, Excel and printing continue to use selected rows across pages.
 
 **Complete when** page changes fetch only the required data, stale responses cannot replace newer results and private data cannot carry over between users.
 
@@ -351,7 +353,7 @@ Public product lists, detail and variants, vehicle compatibility, both home sear
 - [x] Offer page sizes 10, 25, 50 and 100. Use stable row IDs, including disc variants. Keep selection across pages and clear it when filters change.
 - [x] Preserve selected-row CSV, Excel and printing. Provide a server-generated CSV of all filtered vehicles and verify the API's page, selected and all-matching CSV scopes.
 - [x] Preserve existing add, edit and publish actions. Verify representative vehicle and product writes, publication auditing and rollback in the backend contracts.
-- [ ] Move remaining public grid filters and sorts to the API where needed to page through results without fetching the full collection.
+- [x] Apply public product, product search and compatibility grid filters and sorts before paging in the v2 API.
 - [ ] Verify all page sizes, selection, export counts and labels across pages in the browser. Confirm users can distinguish current-page, selected-row and all-filtered exports where offered.
 - [ ] Exercise add, edit and publish from the browser. Evaluate React Hook Form and Zod for forms. Add bulk actions or virtualization only where needed.
 - [x] Migrate the vehicle administration grid. Keep the existing add, edit, publish, and product assignment dialogs and use authenticated v2 pages for filters and sorting.

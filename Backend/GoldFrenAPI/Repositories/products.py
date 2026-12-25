@@ -20,6 +20,24 @@ PRODUCT_RANGE_FILTERS = {
     "brzdice": {"pocet_pistku": "product.pocet_pistku"},
     "pumpy": {"prumer": "product.prumer"},
 }
+DISC_GRID_MEASUREMENTS = ("typ_nazev", "od", "hd", "id", "thk")
+PRODUCT_GRID_FIELDS = {
+    "adaptery": PRODUCT_EXTRA_COLUMNS["adaptery"],
+    "brzdice": PRODUCT_EXTRA_COLUMNS["brzdice"],
+    "desticky": ("material", "oem_cisla", *COMPETITOR_COLUMNS),
+    "kotouce": (*DISC_GRID_MEASUREMENTS, "konkurence_braking", "konkurence_ngbrakes", "poznamka"),
+    "hadicky": PRODUCT_EXTRA_COLUMNS["hadicky"],
+    "pumpy": PRODUCT_EXTRA_COLUMNS["pumpy"],
+    "prislusenstvi": PRODUCT_EXTRA_COLUMNS["prislusenstvi"],
+}
+
+
+def public_product_grid_fields(category, fitments_only):
+    """Use the fields displayed by the product listing or fitment search grid."""
+    if category == "kotouce" and fitments_only:
+        return ("cislo_dilu", "vektor", *DISC_GRID_MEASUREMENTS, "pozice")
+    fields = ("cislo_dilu", "obrazek", "vektor", *PRODUCT_GRID_FIELDS[category])
+    return (*fields, "pozice") if fitments_only else fields
 
 
 def news_query(*, category=None, search):

@@ -4,9 +4,9 @@ from rest_framework import serializers
 
 from GoldFrenAPI.Authentication.Account_Queries import ACCOUNT_GRID_FIELDS
 from GoldFrenAPI.Repositories.catalog_page import ordering_fields
-from GoldFrenAPI.Repositories.discs import DISC_ORDERING, DISC_RANGES
+from GoldFrenAPI.Repositories.discs import DISC_RANGES
 from GoldFrenAPI.Repositories.products import PRODUCT_RANGE_FILTERS
-from GoldFrenAPI.Repositories.vehicle_lists import ADMIN_VEHICLE_FIELDS
+from GoldFrenAPI.Repositories.vehicle_lists import ADMIN_VEHICLE_FIELDS, COMPATIBILITY_GRID_FIELDS
 from GoldFrenAPI.Repositories.vehicles import PRODUCT_RELATIONS
 
 
@@ -31,25 +31,48 @@ class NewsPageSerializer(CatalogPageSerializer):
     category = serializers.ChoiceField(choices=tuple(PRODUCT_RELATIONS), required=False)
 
 
+class GridFiltersField(serializers.JSONField):
+    """Validate grouped substring filters for a fixed set of fields."""
+
+    def to_internal_value(self, data):
+        filters = super().to_internal_value(data)
+        if isinstance(filters, str):
+            try:
+                filters = json.loads(filters)
+            except ValueError as error:
+                raise serializers.ValidationError("Expected JSON column and term pairs.") from error
+        grid_fields = self.context["grid_fields"]
+        if not isinstance(filters, list) or len(filters) > (len(grid_fields) + 1) * 5:
+            raise serializers.ValidationError("Too many column and term pairs.")
+        for pair in filters:
+            if (
+                not isinstance(pair, list) or len(pair) != 2
+                or not isinstance(pair[0], str) or pair[0] not in ("all", *grid_fields)
+                or not isinstance(pair[1], str) or not 1 <= len(pair[1].strip()) <= 255
+            ):
+                raise serializers.ValidationError("Invalid grid column or filter term.")
+        return [(column, term.strip()) for column, term in filters]
+
+
 class ProductPageSerializer(CatalogPageSerializer):
     """Validate the filters supported by the requested product category."""
 
     cislo_dilu = serializers.CharField(max_length=255, required=False)
     kategorie = CatalogIDField(required=False)
     pozice = serializers.CharField(max_length=255, required=False)
+    grid_filters = GridFiltersField(default=list)
 
     def get_fields(self):
         """Add fixed sort choices and the fields that apply to this product category."""
         fields = super().get_fields()
         category = self.context["category"]
-        sort = ["cislo_dilu", "kod"]
+        sort = self.context["grid_fields"]
         if category == "kotouce":
-            fields["ordering"] = serializers.ChoiceField(choices=DISC_ORDERING, default="cislo_dilu")
             ranges = DISC_RANGES
         else:
             ranges = PRODUCT_RANGE_FILTERS.get(category, {})
-            sort.extend("roztec_brzdic" if name == "roztec" else name for name in ranges)
-            fields["ordering"] = serializers.ChoiceField(choices=ordering_fields(sort), default="cislo_dilu")
+            sort = (*sort, "kod")
+        fields["ordering"] = serializers.ChoiceField(choices=ordering_fields(sort), default="cislo_dilu")
 
         for name in ranges:
             for bound in ("min", "max"):
@@ -94,7 +117,7 @@ class VehiclePageSerializer(CatalogPageSerializer):
 class GridPageSerializer(CatalogPageSerializer):
     """Validate grouped substring filters for a fixed set of fields."""
 
-    grid_filters = serializers.JSONField(default=list)
+    grid_filters = GridFiltersField(default=list)
 
     def get_fields(self):
         fields = super().get_fields()
@@ -103,25 +126,6 @@ class GridPageSerializer(CatalogPageSerializer):
                 choices=ordering_fields(self.context["grid_fields"]), default=self.context["default_ordering"],
             )
         return fields
-
-    def validate_grid_filters(self, filters):
-        """Limit the query to known grid fields and bounded literal search terms."""
-        if isinstance(filters, str):
-            try:
-                filters = json.loads(filters)
-            except ValueError as error:
-                raise serializers.ValidationError("Expected JSON column and term pairs.") from error
-        grid_fields = self.context.get("grid_fields", ())
-        if not isinstance(filters, list) or len(filters) > (len(grid_fields) + 1) * 5:
-            raise serializers.ValidationError("Too many column and term pairs.")
-        for pair in filters:
-            if (
-                not isinstance(pair, list) or len(pair) != 2
-                or not isinstance(pair[0], str) or pair[0] not in ("all", *grid_fields)
-                or not isinstance(pair[1], str) or not 1 <= len(pair[1].strip()) <= 255
-            ):
-                raise serializers.ValidationError("Invalid grid column or filter term.")
-        return [(column, term.strip()) for column, term in filters]
 
 
 class AdminVehiclePageSerializer(GridPageSerializer):
@@ -138,14 +142,27 @@ class ManufacturerPageSerializer(CatalogPageSerializer):
     kategorie = CatalogIDField(required=False)
 
 
+FITMENT_ORDERING_FIELDS = ("cislo_dilu", "vyrobce", "model", "pozice", "vozidlo")
+
+
 class FitmentPageSerializer(CatalogPageSerializer):
     """Validate the filters shared by both directions of vehicle fitment searches."""
 
     ordering = serializers.ChoiceField(
-        choices=ordering_fields(("cislo_dilu", "vyrobce", "model", "pozice", "vozidlo")), default="cislo_dilu",
+        choices=ordering_fields(FITMENT_ORDERING_FIELDS), default="cislo_dilu",
     )
     vyrobce = CatalogIDField(required=False)
     pozice = CatalogIDField(required=False)
+
+
+class CompatibilityPageSerializer(FitmentPageSerializer):
+    """Allow grid filters on the displayed vehicle and grouped position labels."""
+
+    grid_filters = GridFiltersField(default=list)
+    ordering = serializers.ChoiceField(
+        choices=ordering_fields(dict.fromkeys((*FITMENT_ORDERING_FIELDS, *COMPATIBILITY_GRID_FIELDS))),
+        default="cislo_dilu",
+    )
 
 
 class UserPageSerializer(GridPageSerializer):
