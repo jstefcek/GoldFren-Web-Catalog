@@ -3,6 +3,7 @@ import json
 from datetime import timedelta
 from io import StringIO
 from urllib.parse import parse_qs, urlsplit
+from xml.etree import ElementTree
 
 from django.contrib.auth.models import Group, User
 from django.db import IntegrityError
@@ -402,6 +403,21 @@ class CatalogMySQLContracts(TestCase):
         self.assertEqual([row["row_id"] for row in grouped["data"]], ["compatibility:desticky:1:1"])
         hidden = client.get(compatibility, {"grid_filters": '[["pozice_nazev","Hidden"]]'}).json()
         self.assertEqual(hidden["count"], 0)
+
+    def test_sitemap_uses_canonical_urls_and_published_products_and_variants(self):
+        response = self.client.get("/sitemap.xml", HTTP_HOST="catalog.goldfren.com")
+        self.assertEqual(response.status_code, 200)
+        sitemap = ElementTree.fromstring(response.content)
+        urls = {node.text for node in sitemap.findall(".//{http://www.sitemaps.org/schemas/sitemap/0.9}loc")}
+        origin = "https://catalog.goldfren.cz"
+        self.assertTrue(all(url.startswith(f"{origin}/") for url in urls))
+        self.assertIn(f"{origin}/sortiment", urls)
+        self.assertIn(f"{origin}/desticky/1", urls)
+        self.assertIn(f"{origin}/kotouce/1", urls)
+        self.assertIn(f"{origin}/kotouce/variants/1", urls)
+        self.assertNotIn(f"{origin}/kotouce/3", urls)
+        self.assertNotIn(f"{origin}/kotouce/variants/2", urls)
+        self.assertNotIn(f"{origin}/kotouce/variants/3", urls)
 
     def test_csv_page_all_and_selected_modes_share_the_grid_visibility_and_filters(self):
         """Verify public export denial, page parity, selected IDs and spreadsheet text handling."""

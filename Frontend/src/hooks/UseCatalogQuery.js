@@ -5,13 +5,22 @@ import { dataTransformers } from "./DataTransformers/DataTransformer";
 
 const serverUrl = import.meta.env.VITE_API_URL || window.location.origin;
 
+export function keepCatalogPage(queryScope) {
+  return (previous, previousQuery) => {
+    const key = previousQuery?.queryKey;
+    return key?.length === queryScope.length + 1
+      && queryScope.every((value, index) => value === key[index])
+      ? previous : undefined;
+  };
+}
+
 export function useCatalogRead(path, {
-  params, enabled = true, select, staleTime = 60_000, allowEmpty, read = requestJson, placeholderData,
+  params, enabled = true, select, staleTime = 60_000, allowEmpty, read = requestJson, keepPage = false,
 } = {}) {
   const { i18n } = useTranslation();
-  const language = i18n.resolvedLanguage;
+  const queryScope = ["catalog", "public", i18n.resolvedLanguage, path];
   return useQuery({
-    queryKey: ["catalog", "public", language, path, params],
+    queryKey: [...queryScope, params],
     queryFn: async ({ signal }) => {
       try {
         return await read(path, { params, signal });
@@ -22,7 +31,7 @@ export function useCatalogRead(path, {
     },
     enabled: Boolean(path && enabled),
     select,
-    placeholderData,
+    placeholderData: keepPage ? keepCatalogPage(queryScope) : undefined,
     staleTime,
     retry: retryRead,
   });

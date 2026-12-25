@@ -47,7 +47,7 @@ export function CatalogTable({ table, label, busy, isLoading, failed }) {
           </TableRow>
         ))}
       </TableHeader>
-      <TableBody>
+      <TableBody inert={busy || undefined}>
         {!isLoading && !failed && rows.map((row) => (
           <TableRow
             key={row.id}

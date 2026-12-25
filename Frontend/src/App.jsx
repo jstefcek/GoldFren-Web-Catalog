@@ -12,6 +12,7 @@ import Footer from "/src/layouts/Footer";
 // Protected Route Component
 import ProtectedRoute from "./utils/ProtectedRoutes";
 import { RouteErrorBoundary, RouteLoading } from "./utils/RouteState";
+import PageMetadata from "./components/Catalog/PageMetadata";
 
 import { productLinks } from "./layouts/HeaderConfig/menuItemsConfig";
 import Home from "/src/pages/Home";
@@ -79,12 +80,12 @@ const CleanLayout = () => (
 );
 
 function App() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
-  // Set the page title based on translation
+  const language = i18n.resolvedLanguage;
   useEffect(() => {
-    document.title = t("site_title");
-  }, [t]);
+    document.documentElement.lang = language || "cs";
+  }, [language]);
 
   return (
     <>
@@ -141,23 +142,28 @@ function App() {
         <Routes>
           {/* Main routes with header and footer */}
           <Route element={<MainLayout />}>
-            <Route path="/" element={<Home />} />
-            <Route path="/sortiment" element={<CatalogCategories />} />
+            <Route path="/" element={<><PageMetadata /><Home /></>} />
+            <Route path="/sortiment" element={<><PageMetadata titleKey="sortiment" /><CatalogCategories /></>} />
             {productLinks.flatMap((category) => [
-              <Route key={category.path} path={category.path} element={<SortimentPage category={category} />} />,
+              <Route key={category.path} path={category.path} element={
+                <>
+                  <PageMetadata titleKey={category.label} descriptionKey={`catalog.descriptions.${category.label}`} paginated />
+                  <SortimentPage category={category} />
+                </>
+              } />,
               <Route key={`${category.path}/:id`} path={`${category.path}/:id`} element={<ProductDetail category={category} />} />,
             ])}
             <Route path="/kotouce/variants/:id" element={<ProductDetail category={discCategory} variant />} />
-            <Route path="/cookies" element={<CookiesPolicy />} />
-            <Route path="/contact" element={<Contact />} />
-            <Route path="/novinky" element={<News />} />
+            <Route path="/cookies" element={<><PageMetadata titleKey="footer.cookies" descriptionKey="cookies.message" /><CookiesPolicy /></>} />
+            <Route path="/contact" element={<><PageMetadata titleKey="kontakt" descriptionKey="contact.address_description" /><Contact /></>} />
+            <Route path="/novinky" element={<><PageMetadata titleKey="news.title" descriptionKey="seo.news_description" paginated /><News /></>} />
             <Route path="*" element={<NotFound />} />
           </Route>
 
           {/* Clean route without header and footer */}
           <Route element={<CleanLayout />}>
-            <Route path="/login" element={<Login />} />
-            <Route path="/search" element={<Home />} />
+            <Route path="/login" element={<><PageMetadata titleKey="login" noIndex /><Login /></>} />
+            <Route path="/search" element={<><PageMetadata titleKey="searchTitle" noIndex /><Home /></>} />
           </Route>
 
           {/* Admin routes with dashboard header */}

@@ -6,7 +6,8 @@ import {
 import { Boxes, FileText, SearchX, ShieldCheck, ShieldOff } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useGridUrl } from "../../../hooks/UsePublicGrid";
-import { readCatalogPage } from "../../../hooks/UseCatalogQuery";
+import { keepCatalogPage, readCatalogPage } from "../../../hooks/UseCatalogQuery";
+import { useGridFilterDebounce } from "../../../hooks/UseGridFilterDebounce";
 import { apiUrl, catalogApi, retryRead } from "../../../services/apiClient";
 import { RequestError, RouteLoading } from "../../../utils/RouteState";
 import { columnsConfig } from "../Column_Config";
@@ -69,18 +70,11 @@ export default function VehicleGrid({ vehicleType, session, onOpen, onExpired, r
     value.trim() ? [[column, value.trim().slice(0, 255)]] : []
   );
   const filterKey = filterTerms.length ? JSON.stringify(filterTerms) : "";
-  const [applied, setApplied] = useState(filterKey);
-  const filterChanged = filterKey !== applied;
+  const { applied, waiting: filterChanged } = useGridFilterDebounce(filterKey);
   const scope = JSON.stringify([filterKey, revision]);
   const selected = selection.scope === scope ? selection.rows : emptySelection;
   if (selection.scope !== scope) setSelection({ scope, rows: emptySelection });
   const rowSelection = Object.fromEntries([...selected.keys()].map((id) => [id, true]));
-
-  // Apply URL filters before asking the API for the next page.
-  useEffect(() => {
-    const timeout = setTimeout(() => setApplied(filterKey), 350);
-    return () => clearTimeout(timeout);
-  }, [filterKey]);
 
   const sortColumn = filterable.find(({ key }) => key === url.ordering.replace(/^-/, ""))?.key;
   const sorting = sortColumn ? [{ id: sortColumn, desc: url.ordering.startsWith("-") }] : [];
@@ -89,20 +83,17 @@ export default function VehicleGrid({ vehicleType, session, onOpen, onExpired, r
   const pagination = { pageIndex: currentPage - 1, pageSize };
   const pageFilters = { kategorie_kod: vehicleType, grid_filters: applied, ordering, page_size: pageSize };
   const params = { ...pageFilters, page: currentPage };
+  const queryScope = ["catalog", "private", "vehicles", session.raw.user.id, i18n.resolvedLanguage, vehicleType];
   const query = useQuery({
-    queryKey: ["catalog", "private", "vehicles", session.raw.user.id, i18n.resolvedLanguage, params],
+    queryKey: [...queryScope, params],
     queryFn: ({ signal }) => readCatalogPage(path, { params, signal, token: session.access_token }),
     enabled: !filterChanged,
     staleTime: 30_000,
     retry: retryRead,
-    placeholderData: (previous, previousQuery) => {
-      const previousParams = previousQuery?.queryKey[5];
-      return previousParams?.page !== currentPage
-        && Object.entries(pageFilters).every(([key, value]) => previousParams?.[key] === value)
-        ? previous : undefined;
-    },
+    placeholderData: keepCatalogPage(queryScope),
   });
-  const rejectedPage = currentPage > 1 && Boolean(query.error?.detail?.page);
+  const failed = !filterChanged && query.isError;
+  const rejectedPage = failed && currentPage > 1 && Boolean(query.error?.detail?.page);
   useEffect(() => {
     if (rejectedPage && !filterChanged) setPage(1, true);
     if (query.error?.status === 401) onExpired();
@@ -174,9 +165,9 @@ export default function VehicleGrid({ vehicleType, session, onOpen, onExpired, r
     }
   };
 
-  const loading = filterChanged || query.isPending || rejectedPage;
+  const loading = (!query.data && (filterChanged || query.isPending)) || rejectedPage;
   const empty = !query.data?.data.length;
-  const busy = query.isPlaceholderData || query.isFetching;
+  const busy = filterChanged || query.isPlaceholderData || query.isFetching;
   const reset = () => {
     setSelection({ scope, rows: emptySelection });
     url.reset();
@@ -191,7 +182,7 @@ export default function VehicleGrid({ vehicleType, session, onOpen, onExpired, r
         }
       >
         <div>
-          <Button variant="outline" disabled={loading || busy || query.isError || empty || exporting} onClick={exportFiltered}>
+          <Button variant="outline" disabled={loading || busy || failed || empty || exporting} onClick={exportFiltered}>
             <FileText aria-hidden="true" />
             {t("datagrid.vehicle.export_filtered")}
           </Button>
@@ -209,10 +200,10 @@ export default function VehicleGrid({ vehicleType, session, onOpen, onExpired, r
       )}
       <div aria-busy={loading || busy || undefined} className="relative">
         {busy && !loading && <div role="status" aria-label={t("loading.data")} className="absolute inset-x-0 top-0 z-10 h-0.5 animate-pulse bg-red-600" />}
-        <CatalogTable table={table} label={t("datagrid.vehicle.results")} busy={busy} isLoading={loading} failed={query.isError} />
-        {loading ? <RouteLoading /> : query.isError ? (
+        <CatalogTable table={table} label={t("datagrid.vehicle.results")} busy={busy} isLoading={loading} failed={failed} />
+        {loading ? <RouteLoading /> : failed ? (
           <RequestError message={t("error.loading_failed")} retryLabel={t("error.retry")} onRetry={() => query.refetch()} />
-        ) : empty ? (
+        ) : !busy && empty ? (
           <StatusPanel
             icon={SearchX}
             title={t("datagrid.no_results_found")}
@@ -222,13 +213,15 @@ export default function VehicleGrid({ vehicleType, session, onOpen, onExpired, r
           />
         ) : null}
       </div>
-      {!loading && !query.isError && (
+      {!loading && !failed && (
         <CatalogPagination
           total={table.getRowCount()}
           pages={Math.max(1, table.getPageCount())}
           page={currentPage}
           pageSize={pageSize}
           displayedPage={query.data.page}
+          displayedPageSize={query.data.page_size}
+          disabled={busy}
           onPageChange={url.setPage}
         />
       )}

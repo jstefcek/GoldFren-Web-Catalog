@@ -16,13 +16,13 @@ export function initializeGA() {
 
 // Component to track page views
 export function GAnalytics() {
-  const location = useLocation();
+  const { pathname } = useLocation();
 
   useEffect(() => {
     if (gaInitialized) {
-      ReactGA.send({ hitType: "pageview", page: location.pathname });
+      ReactGA.send({ hitType: "pageview", page: pathname });
     }
-  }, [location]);
+  }, [pathname]);
 
   return null;
 }

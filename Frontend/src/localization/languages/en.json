@@ -1,5 +1,10 @@
 {
-  "site_title": "GOLDfren Catalog | Brake sortiment",
+  "site_title": "GOLDfren Catalog | Brake Parts",
+  "seo": {
+    "catalog_description": "Find GOLDfren brake pads, discs, calipers, hoses, adapters, pumps and accessories by vehicle or part number.",
+    "part_description": "GOLDfren part {{partNumber}} in {{category}}. View specifications and check vehicle compatibility.",
+    "news_description": "Explore the latest brake parts added to the GOLDfren catalog."
+  },
   "clear_search": "Reset search filters",
   "home": "Home",
   "news": {

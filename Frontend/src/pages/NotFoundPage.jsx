@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowRight, SearchX } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
+import PageMetadata from "../components/Catalog/PageMetadata";
 import PageHeading from "../components/ui/PageHeading";
 import { Button } from "../components/ui/shadcn/button";
 import { Card } from "../components/ui/shadcn/card";
@@ -19,6 +20,7 @@ export default function NotFound({ category, admin = false, recovery }) {
 
   return (
     <section aria-labelledby="not-found-title" className={admin ? "mx-auto max-w-xl px-4 py-6 sm:py-8" : "mx-auto max-w-2xl px-4 py-10 sm:py-16"}>
+      <PageMetadata title={title} description={description} noIndex />
       <Card className={admin ? "border-t-3 border-t-brand p-4 sm:p-5" : "border-t-4 border-t-brand p-5 sm:p-8"}>
         <PageHeading
           variant="plain"

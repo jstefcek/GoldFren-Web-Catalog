@@ -3,6 +3,7 @@ import { CarFront, ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router-dom";
 import CatalogBreadcrumbs from "../components/Catalog/CatalogBreadcrumbs";
+import PageMetadata from "../components/Catalog/PageMetadata";
 import { productDetails } from "../components/Catalog/productDetails";
 import PublicDataGrid from "../components/DataGrid/public/PublicDataGrid";
 import DetailImage from "../components/ui/Custom_DetailImage";
@@ -151,7 +152,7 @@ function Compatibility({ category, productId, gridCategory }) {
   );
 }
 
-function ProductContent({ product, category, detail }) {
+function ProductContent({ product, category, detail, canonicalPath }) {
   const { t } = useTranslation();
   const { label, icon } = category;
   const isPad = label === "desticky";
@@ -165,6 +166,11 @@ function ProductContent({ product, category, detail }) {
 
   return (
     <article aria-labelledby="product-title" className={pageClass}>
+      <PageMetadata
+        title={`${partNumber} · ${t(label)}`}
+        description={t("seo.part_description", { partNumber, category: t(label) })}
+        canonicalPath={canonicalPath}
+      />
       <CatalogBreadcrumbs category={category} product />
       <PageHeading
         id="product-title"
@@ -226,5 +232,6 @@ export default function ProductDetail({ category, variant = false }) {
       </div>
     );
   }
-  return <ProductContent key={path} product={product} category={category} detail={detail} />;
+  const canonicalPath = `${category.path}/${variant ? "variants/" : ""}${productId}`;
+  return <ProductContent key={path} product={product} category={category} detail={detail} canonicalPath={canonicalPath} />;
 }

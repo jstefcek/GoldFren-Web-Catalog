@@ -33,11 +33,13 @@ export function CatalogPageSize({ pageSize, onChange }) {
   );
 }
 
-export function CatalogPagination({ listAll, total, pages, page, pageSize, displayedPage, onPageChange }) {
+export function CatalogPagination({
+  listAll, total, pages, page, pageSize, displayedPage, displayedPageSize = pageSize, disabled = false, onPageChange,
+}) {
   const { t } = useTranslation();
   const format = (count) => t("datagrid.count", { count });
-  const start = Math.min((displayedPage - 1) * pageSize + 1, total);
-  const end = Math.min(displayedPage * pageSize, total);
+  const start = Math.min((displayedPage - 1) * displayedPageSize + 1, total);
+  const end = Math.min(displayedPage * displayedPageSize, total);
 
   return (
     <div className="flex flex-col gap-3 bg-gray-50 px-3 py-3.5 text-sm sm:px-5 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
@@ -54,7 +56,7 @@ export function CatalogPagination({ listAll, total, pages, page, pageSize, displ
 
       {!listAll && pages > 1 && (
         <nav aria-label={t("datagrid.pagination")} className="flex items-center gap-1">
-          <Button variant="outline" size="icon-sm" aria-label={t("datagrid.previous_page")} disabled={page === 1} onClick={() => onPageChange(page - 1)}>
+          <Button variant="outline" size="icon-sm" aria-label={t("datagrid.previous_page")} disabled={disabled || page === 1} onClick={() => onPageChange(page - 1)}>
             <ChevronLeft />
           </Button>
           <span className="min-w-16 px-1 text-center text-gray-700 sm:hidden" aria-current="page">{page} / {pages}</span>
@@ -64,6 +66,7 @@ export function CatalogPagination({ listAll, total, pages, page, pageSize, displ
                 key={number}
                 variant={number === page ? "default" : "outline"}
                 size="sm"
+                disabled={disabled}
                 className="min-w-9 px-2"
                 aria-label={t("datagrid.page_number", { page: number })}
                 aria-current={number === page ? "page" : undefined}
@@ -73,7 +76,7 @@ export function CatalogPagination({ listAll, total, pages, page, pageSize, displ
               </Button>
             ) : <span key={number} aria-hidden="true" className="px-1 text-gray-600">…</span>)}
           </div>
-          <Button variant="outline" size="icon-sm" aria-label={t("datagrid.next_page")} disabled={page === pages} onClick={() => onPageChange(page + 1)}>
+          <Button variant="outline" size="icon-sm" aria-label={t("datagrid.next_page")} disabled={disabled || page === pages} onClick={() => onPageChange(page + 1)}>
             <ChevronRight />
           </Button>
         </nav>

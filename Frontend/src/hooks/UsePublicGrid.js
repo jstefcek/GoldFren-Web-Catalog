@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { catalogRows, readCatalogPage, useCatalogRead } from "./UseCatalogQuery";
+import { useGridFilterDebounce } from "./UseGridFilterDebounce";
 
 const pageSizes = [10, 25, 50, 100];
 const emptyFilters = [{ id: 0, column: "all", value: "" }];
@@ -69,34 +70,16 @@ const gridFields = {
 
 export function usePublicGrid({ path, category, filters, searchFilters, page, pageSize, sortColumn, sortDirection }) {
   const field = (column) => gridFields[category]?.[column] ?? column;
-  const activeFilters = JSON.stringify(searchFilters
-    .filter(({ value }) => value.trim())
-    .map(({ column, value }) => [field(column), value.trim().slice(0, 255)]));
-  const [debouncedFilters, setDebouncedFilters] = useState(activeFilters);
-
-  useEffect(() => {
-    if (!path || activeFilters === debouncedFilters) return;
-    const timeout = setTimeout(() => setDebouncedFilters(activeFilters), 350);
-    return () => clearTimeout(timeout);
-  }, [path, activeFilters, debouncedFilters]);
-
-  const isDebouncing = path && activeFilters !== debouncedFilters;
+  const terms = searchFilters.flatMap(({ column, value }) =>
+    value.trim() ? [[field(column), value.trim().slice(0, 255)]] : []
+  );
+  const { applied, waiting } = useGridFilterDebounce(terms.length ? JSON.stringify(terms) : "", Boolean(path));
   const ordering = sortColumn ? `${sortDirection === "desc" ? "-" : ""}${field(sortColumn)}`
     : category === "vehicles" ? "vyrobce" : undefined;
-  const pageFilters = {
-    ...filters, grid_filters: debouncedFilters === "[]" ? undefined : debouncedFilters, page_size: pageSize, ordering,
-  };
   const query = useCatalogRead(path, {
-    params: { ...pageFilters, page },
-    // Reuse the previous page only within the same result set.
-    placeholderData: (previous, previousQuery) => {
-      if (!previous?.data || previousQuery?.queryKey[3] !== path) return undefined;
-      const { page: previousPage, ...previousFilters } = previousQuery.queryKey[4];
-      const keys = new Set([...Object.keys(previousFilters), ...Object.keys(pageFilters)]);
-      return previousPage !== page && [...keys].every((key) => previousFilters[key] === pageFilters[key])
-        ? previous : undefined;
-    },
-    enabled: !isDebouncing,
+    params: { ...filters, grid_filters: applied || undefined, page_size: pageSize, ordering, page },
+    enabled: !waiting,
+    keepPage: true,
     read: readCatalogPage,
   });
   const rows = useMemo(() => query.data ? catalogRows(query.data.data, category) : [], [category, query.data]);
@@ -105,6 +88,8 @@ export function usePublicGrid({ path, category, filters, searchFilters, page, pa
     ...query,
     rows,
     pagination: query.data,
-    isLoading: Boolean(path && (isDebouncing || query.isPending)),
+    isLoading: Boolean(path && !query.data && (waiting || query.isPending)),
+    isUpdating: waiting || query.isPlaceholderData,
+    isError: !waiting && query.isError,
   };
 }

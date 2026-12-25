@@ -333,8 +333,8 @@ The React dashboard uses `/admin/*`, and Django administration uses `/django-adm
 
 - [x] Introduce the [shared API client](../Frontend/src/services/apiClient.js) with bearer authentication, cancellation, error mapping and request options.
 - [x] Preserve pagination metadata in the public and admin query hooks. Key requests by page, size, sort, filters, language and access scope.
-- [x] Use URL parameters for public search and pagination. Debounce grid filter changes by 350 ms, pass cancellation signals to fetch, and reset the page after filter changes.
-- [x] Deduplicate requests with TanStack Query. Retain the previous page within the same result set and configure stale times and read retries.
+- [x] Use URL parameters for public search and pagination. Debounce grid filter changes by 150 ms, pass cancellation signals to fetch, and reset the page after filter changes.
+- [x] Deduplicate requests with TanStack Query. Keep the previous page visible while the same grid updates and configure stale times and read retries.
 - [x] Clear private cached data on logout and session changes.
 - [ ] Finish and verify invalidation of affected lists, details and statistics after edits, including public compatibility results after vehicle assignment changes.
 - [ ] Test rapid filtering, back and forward navigation, session expiry, empty results, failed requests and recovery.

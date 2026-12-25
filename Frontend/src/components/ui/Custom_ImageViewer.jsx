@@ -31,6 +31,7 @@ export function CustomImageViewer({
           src={src}
           alt={alt}
           loading="lazy"
+          decoding="async"
           className={cn("rounded object-contain", fullSize ? className : "max-h-16 max-w-20 sm:max-h-20 sm:max-w-24")}
         />
         {(fullSize || canReplace || canDelete) && (

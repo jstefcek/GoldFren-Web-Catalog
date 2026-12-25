@@ -201,7 +201,7 @@ function CatalogGrid({
   const query = admin ? privateQuery : publicQuery;
   const data = remote ? query.rows : apiData ?? emptyRows;
   const serverPage = query.pagination;
-  const busy = Boolean(remote && (query.isPlaceholderData || (admin && query.isFetching && !query.isLoading)));
+  const busy = Boolean(remote && (query.isUpdating || (admin && query.isFetching && !query.isLoading)));
   const loading = Boolean(remote && query.isLoading);
   const failed = Boolean(remote && query.isError);
   const columns = useMemo(() => catalogColumns(config, category, t, selectable, renderCell), [config, category, t, selectable, renderCell]);
@@ -256,7 +256,7 @@ function CatalogGrid({
 
   // Recover saved URLs that point past the last page after catalog changes.
   const pageCount = Math.max(1, table.getPageCount());
-  const rejectedPage = pageIndex > 0 && Boolean(query.error?.detail?.page);
+  const rejectedPage = failed && pageIndex > 0 && Boolean(query.error?.detail?.page);
   const clampedPage = !loading && !failed && !busy && !listAll && pageIndex >= pageCount;
   if ((rejectedPage || clampedPage) && !catalogPath) {
     setLocalPagination((previous) => ({ ...previous, pageIndex: rejectedPage ? 0 : pageCount - 1 }));
@@ -324,7 +324,7 @@ function CatalogGrid({
           <RouteLoading />
         ) : failed ? (
           <RequestError message={t("error.loading_failed")} retryLabel={t("error.retry")} onRetry={() => query.refetch()} />
-        ) : !rows.length ? (
+        ) : !busy && !rows.length ? (
           emptyState || (
             <StatusPanel
               icon={SearchX}
@@ -344,6 +344,8 @@ function CatalogGrid({
           page={pageIndex + 1}
           pageSize={pageSize}
           displayedPage={serverPage?.page ?? pageIndex + 1}
+          displayedPageSize={serverPage?.page_size}
+          disabled={busy}
           onPageChange={(next) => table.setPageIndex(next - 1)}
         />
       )}

@@ -1,5 +1,10 @@
 {
   "site_title": "GOLDfren Katalog | Bremsprogramm",
+  "seo": {
+    "catalog_description": "Finden Sie Bremsbeläge, Bremsscheiben, Bremssättel, Leitungen, Adapter, Pumpen und Zubehör von GOLDfren nach Fahrzeug oder Teilenummer.",
+    "part_description": "GOLDfren-Teil {{partNumber}} in der Kategorie {{category}}. Technische Daten und kompatible Fahrzeuge ansehen.",
+    "news_description": "Entdecken Sie neu hinzugefügte Bremsteile im GOLDfren-Katalog."
+  },
   "clear_search": "Suchfilter zurücksetzen",
   "home": "Startseite",
   "news": {

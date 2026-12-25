@@ -1,5 +1,10 @@
 {
   "site_title": "GOLDfren Katalog | Brzdový sortiment",
+  "seo": {
+    "catalog_description": "Najděte brzdové destičky, kotouče, třmeny, hadičky, adaptéry, pumpy a příslušenství GOLDfren podle vozidla nebo čísla dílu.",
+    "part_description": "Díl GOLDfren {{partNumber}}, kategorie {{category}}. Prohlédněte si technické údaje a kompatibilní vozidla.",
+    "news_description": "Prohlédněte si nově přidané brzdové díly v katalogu GOLDfren."
+  },
   "clear_search": "Vyresetovat filtrování dat",
   "home": "Domů",
   "news": {
