@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { CarFront, ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useParams } from "react-router-dom";
+import { useParams } from "react-router";
 import CatalogBreadcrumbs from "../components/Catalog/CatalogBreadcrumbs";
 import PageMetadata from "../components/Catalog/PageMetadata";
 import { productDetails } from "../components/Catalog/productDetails";

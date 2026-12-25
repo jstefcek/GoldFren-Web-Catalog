@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router";
 import { catalogRows, readCatalogPage, useCatalogRead } from "./UseCatalogQuery";
 import { useGridFilterDebounce } from "./UseGridFilterDebounce";
 

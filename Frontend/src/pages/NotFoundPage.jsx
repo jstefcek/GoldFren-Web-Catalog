@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, SearchX } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import PageMetadata from "../components/Catalog/PageMetadata";
 import PageHeading from "../components/ui/PageHeading";
 import { Button } from "../components/ui/shadcn/button";

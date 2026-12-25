@@ -1,4 +1,4 @@
-import { Outlet, Route, Routes, useLocation, useNavigationType } from "react-router-dom";
+import { Outlet, Route, Routes, useLocation, useNavigationType } from "react-router";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import "/src/localization/language_setup";

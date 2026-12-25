@@ -201,7 +201,6 @@
     "next_page": "Next page",
     "page_number": "Page {{page}}",
     "clear_selection": "Clear selection",
-    "export_excel": "Export to Excel",
     "export_csv": "Export to CSV",
     "print": "Print",
     "print_data": "Print data",

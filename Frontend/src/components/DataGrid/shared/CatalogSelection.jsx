@@ -1,33 +1,28 @@
 import { useState } from "react";
-import { FileSpreadsheet, FileText, Printer, X } from "lucide-react";
+import { FileText, Printer, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { EXCEL_COLUMN_CONFIG } from "../../../config/export_excel_config";
+import { EXPORT_COLUMNS } from "../../../config/export_columns";
 import { ExportToCSV } from "../../../utils/ExportFunctions/ExportCSV";
-import { ExportToExcel } from "../../../utils/ExportFunctions/ExportExcel";
 import { PrintData } from "../../../utils/ExportFunctions/ExportPrint";
 import { Button } from "../../ui/shadcn/button";
 
 export function CatalogSelection({ data, category, columns, onClear, exportCategory = category + "_public" }) {
   const { t } = useTranslation();
-  const [exporting, setExporting] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  const download = async (exporter) => {
+  const download = () => {
     setFailed(false);
-    setExporting(true);
     try {
-      await exporter({
+      ExportToCSV({
         data,
-        category: exportCategory,
-        columns: EXCEL_COLUMN_CONFIG[exportCategory]?.columns ?? columns
+        columns: EXPORT_COLUMNS[exportCategory]?.columns ?? columns
           .filter(({ type }) => type !== "image" && type !== "vector")
-          .map(({ key, label }) => ({ key, header: t(label) })),
+          .map(({ key, label }) => ({ key, header: label })),
         t,
         fileName: `goldfren_${category}_export`,
-        onError: () => setFailed(true),
       });
-    } finally {
-      setExporting(false);
+    } catch {
+      setFailed(true);
     }
   };
 
@@ -36,11 +31,7 @@ export function CatalogSelection({ data, category, columns, onClear, exportCateg
       <div className="flex flex-wrap items-center gap-2.5">
         <span aria-live="polite" className="mr-1 text-sm font-semibold text-red-900">{data.length} {t("datagrid.selected")}</span>
         <div className="flex flex-wrap items-center gap-1.5">
-          <Button variant="outline" size="sm" title={t("datagrid.export_excel")} disabled={exporting} onClick={() => download(ExportToExcel)}>
-            <FileSpreadsheet className="text-green-700" />
-            Excel
-          </Button>
-          <Button variant="outline" size="sm" title={t("datagrid.export_csv")} disabled={exporting} onClick={() => download(ExportToCSV)}>
+          <Button variant="outline" size="sm" title={t("datagrid.export_csv")} onClick={download}>
             <FileText className="text-blue-700" />
             CSV
           </Button>

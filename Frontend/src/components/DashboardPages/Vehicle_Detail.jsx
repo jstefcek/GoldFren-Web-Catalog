@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminAddButton, AdminPage, AdminPageHeading } from "./AdminPage";
-import { useLocation, useParams } from "react-router-dom";
+import { useLocation, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { catalogApi, requestJson, retryRead } from "../../services/apiClient";
 import { useAuth } from "../../services/authContext";

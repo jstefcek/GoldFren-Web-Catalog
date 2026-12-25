@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router";
 import { useTranslation } from "react-i18next";
 import HeaderDashboard from "../layouts/HeaderDashboard";
 import ProtectedRoute from "../utils/ProtectedRoutes";

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Navigate, useLocation } from "react-router-dom";
+import { Navigate, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../services/authContext";
 import { catalogApi, requestJson } from "../services/apiClient";

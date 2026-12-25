@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { isCancelledError, useQueryClient } from "@tanstack/react-query";
-import { Factory, FileSpreadsheet, LoaderCircle, PackageSearch, Search, SearchX, X } from "lucide-react";
+import { Factory, FileText, LoaderCircle, PackageSearch, Search, SearchX, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { EXPORT_COLUMNS } from "../../config/export_columns";
 import { useAuth } from "../../services/authContext";
 import { catalogApi, retryRead } from "../../services/apiClient";
 import { useAdminCatalogRead } from "../../hooks/UseAdminCatalogQuery";
 import { addMediaUrls, readCatalogCollection, readCatalogPage } from "../../hooks/UseCatalogQuery";
-import { ExportToExcel } from "../../utils/ExportFunctions/ExportExcel";
+import { ExportToCSV } from "../../utils/ExportFunctions/ExportCSV";
 import { RequestError, RouteLoading } from "../../utils/RouteState";
 import { AdminPage, AdminPageHeading } from "./AdminPage";
 import CatalogGrid from "../DataGrid/shared/CatalogGrid";
@@ -49,7 +50,7 @@ function ManufacturerResults({ summaries, manufacturer, params, exporting, disab
             <p className="mt-1 text-sm text-gray-600">{t(messages + "fitment_count", { count: total, total: number.format(total) })}</p>
           </div>
           <Button variant="outline" type="button" disabled={disabled || exporting} onClick={onExport}>
-            {exporting ? <LoaderCircle aria-hidden="true" className="motion-safe:animate-spin" /> : <FileSpreadsheet aria-hidden="true" />}
+            {exporting ? <LoaderCircle aria-hidden="true" className="motion-safe:animate-spin" /> : <FileText aria-hidden="true" />}
             {t(messages + (exporting ? "exporting_text" : "export_button_text"))}
           </Button>
         </header>
@@ -121,20 +122,30 @@ export default function VyrobceSortimentDetail() {
   const summaries = resultQuery.data ?? [];
   const searching = submitted && resultQuery.isPending;
 
-  // Load every matching row for the existing multi-sheet workbook only on demand.
+  // Load all matching fitments on demand and combine the category columns into one CSV.
   const exportResults = async () => {
     setExportError(false);
     setExporting(true);
     try {
-      const sheets = await queryClient.fetchQuery({
-        queryKey: ["catalog", "private", ...scope, "workbook", userInfo.raw.user.id, params],
+      const results = await queryClient.fetchQuery({
+        queryKey: ["catalog", "private", ...scope, "export", userInfo.raw.user.id, params],
         retry: retryRead,
-        queryFn: async ({ signal }) => Object.fromEntries(await Promise.all(summaries.map(async ([category]) => {
+        queryFn: ({ signal }) => Promise.all(summaries.map(async ([category]) => {
           const items = await readCatalogCollection(reportPath(category), { params, signal, token: userInfo.access_token });
-          return [category, { items, count: items.length }];
-        }))),
+          return { category, items };
+        })),
       });
-      await ExportToExcel({ data: sheets, t, fileName: `goldfren_${submitted.name}`, onError: () => setExportError(true) });
+      const columns = new Map([["productCategory", { key: "productCategory", header: messages + "export_category" }]]);
+      const data = results.flatMap(({ category, items }) => {
+        const categoryColumns = EXPORT_COLUMNS[category + "_sortiment"].columns;
+        categoryColumns.forEach((column) => columns.set(column.key, column));
+        const productCategory = t(category);
+        return items.map((item) => ({
+          productCategory,
+          ...Object.fromEntries(categoryColumns.map(({ key }) => [key, item[key]])),
+        }));
+      });
+      ExportToCSV({ data, columns: [...columns.values()], t, fileName: `goldfren_${submitted.name}` });
     } catch (error) {
       if (!isCancelledError(error)) setExportError(true);
     } finally {

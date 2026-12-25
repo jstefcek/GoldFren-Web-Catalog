@@ -1,0 +1,4 @@
+# Transitive dependencies of Django and google-analytics-data.
+asgiref==3.14.0
+google-api-core==2.46.2
+googleapis-common-protos==1.76.0

@@ -1,6 +1,6 @@
 import { AdminAddButton, AdminPage, AdminPageHeading } from "./AdminPage";
 import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams } from "react-router";
 import AdminCatalogGrid from "../DataGrid/admin/AdminCatalogGrid";
 import { useAuth } from "../../services/authContext";
 import AlertDialog from "../ui/Custom_AlertDialog";

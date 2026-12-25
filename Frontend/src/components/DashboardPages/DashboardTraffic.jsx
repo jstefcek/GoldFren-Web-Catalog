@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { ArrowUpRight } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { useStatsAPI } from "../../hooks/Stats_APIHook";
 import { LineDataTransform } from "../../hooks/DataTransformers/GraphTransformer";

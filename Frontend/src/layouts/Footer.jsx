@@ -1,6 +1,6 @@
 import { Mail, MapPin, Phone } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { version as packageVersion } from "../../package.json";
 import { companyLocation, companyName, contactMethods } from "../config/company";
 import { contactLink, homeLink, newsLink, sortimentLink } from "./HeaderConfig/menuItemsConfig";

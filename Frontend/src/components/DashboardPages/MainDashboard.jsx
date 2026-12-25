@@ -7,7 +7,7 @@ import { getCountryFlag } from "../../utils/GetCountryFlags";
 import { AdminPage, AdminPageHeading } from "./AdminPage";
 import { AdminReportTable } from "./AdminReportTable";
 import { DashboardMetricCard } from "./DashboardMetricCard";
-import { DashboardMetricTooltip, DashboardMetricTrend } from "./DashboardMetricTrend";
+import { DashboardMetricTrend } from "./DashboardMetricTrend";
 import { RequestError, RouteLoading } from "../../utils/RouteState";
 import { SkeletonMetricCard } from "../ui/Custom_SkeletonUI";
 
@@ -39,10 +39,10 @@ function DataFreshness({ timestamp, format, caption }) {
 
 function RankingCount({ current, previous, periods, language }) {
   return (
-    <span className="inline-flex items-center gap-2 whitespace-nowrap tabular-nums">
+    <div className="inline-flex items-center gap-2 whitespace-nowrap tabular-nums">
       {new Intl.NumberFormat(language).format(current)}
       <DashboardMetricTrend current={current} previous={previous} currentPeriod={periods?.current} previousPeriod={periods?.previous} />
-    </span>
+    </div>
   );
 }
 
@@ -167,7 +167,6 @@ export default function DashboardMain_Layout() {
           <DataFreshness timestamp={manufacturers.data?.generated_at} format={timestamp} caption={refreshed} />
         </AdminReportTable>
       </div>
-      <DashboardMetricTooltip />
     </AdminPage>
   );
 }

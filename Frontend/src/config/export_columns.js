@@ -1,14 +1,4 @@
-export const EXCEL_COLUMN_CONFIG = {
-  // Base table styling
-  tableStyle: {
-    theme: 'TableStyleMedium2',
-    showRowStripes: true,
-    showColumnStripes: false,
-    showFirstColumn: true,
-    showLastColumn: false
-  },
-
-  // Category-specific column configurations
+export const EXPORT_COLUMNS = {
   // Admin sortiment exports
   adaptery_sortiment: {
     columns: [

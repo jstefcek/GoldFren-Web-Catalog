@@ -14,7 +14,7 @@ export default defineConfig({
     include: [
       'react',
       'react-dom',
-      'react-router-dom',
+      'react-router',
       'i18next',
       'react-i18next',
       'lucide-react',
@@ -41,9 +41,8 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: 'react',     test: /node_modules\/(react|react-dom)\//, priority: 40 },
-            { name: 'router',    test: /node_modules\/react-router(-dom)?\//, priority: 30 },
+            { name: 'router',    test: /node_modules\/react-router\//, priority: 30 },
             { name: 'i18n',      test: /node_modules\/(i18next|react-i18next|i18next-browser-languagedetector)\//, priority: 30 },
-            { name: 'xlsx',      test: /node_modules\/xlsx\//, priority: 20 },
             { name: 'icons',     test: /node_modules\/lucide-react\//, priority: 20 },
             { name: 'analytics', test: /node_modules\/react-ga4\//, priority: 10 },
             { name: 'cookie',    test: /node_modules\/react-cookie-manager\//, priority: 10 },

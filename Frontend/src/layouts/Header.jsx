@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronDown, LogIn, LogOut, Menu, MonitorCog, UserRound, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import LanguageSelector from "../components/OtherComponents/LanguageSelector";
 import { Button } from "../components/ui/shadcn/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "../components/ui/shadcn/dialog";

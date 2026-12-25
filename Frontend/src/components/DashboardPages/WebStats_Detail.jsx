@@ -8,7 +8,6 @@ import { AdminPage, AdminPageHeading } from "./AdminPage";
 import { AdminReportTable } from "./AdminReportTable";
 import { BreakdownChart, ChartCard, TrendChart } from "./DashboardCharts";
 import { DashboardMetricCard } from "./DashboardMetricCard";
-import { DashboardMetricTooltip } from "./DashboardMetricTrend";
 import { NativeSelect } from "../ui/shadcn/native-select";
 import { SkeletonMetricCard } from "../ui/Custom_SkeletonUI";
 
@@ -139,7 +138,6 @@ export default function StatisticsPage_Layout() {
           </ChartCard>
         </div>
       </div>
-      <DashboardMetricTooltip />
     </AdminPage>
   );
 }

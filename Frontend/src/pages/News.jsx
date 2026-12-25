@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { ArrowRight, PackageOpen, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router";
 import { CatalogPagination } from "../components/DataGrid/shared/CatalogPagination";
 import PageHeading from "../components/ui/PageHeading";
 import StatusPanel from "../components/ui/StatusPanel";

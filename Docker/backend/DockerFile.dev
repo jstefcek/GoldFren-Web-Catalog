@@ -3,7 +3,7 @@ FROM python:3.15.3-alpine
 WORKDIR /goldfren
 
 # Keep the client library at runtime and remove the mysqlclient build toolchain.
-COPY Backend/requirements.txt /goldfren/requirements.txt
+COPY Backend/requirements.txt Backend/constraints.txt ./
 RUN apk add --no-cache mariadb-connector-c \
     && apk add --no-cache --virtual .build-deps gcc musl-dev mariadb-dev pkgconf \
     && pip install --no-cache-dir -r requirements.txt \

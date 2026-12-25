@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Menu, PanelLeftClose, PanelLeftOpen, UserRound, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { topNavigationConfig } from "./DashboardConfig/topNavigationConfig";
 import { NavigationItem } from "./DashboardConfig/NavigationItem";
 import { bottomNavigationConfig } from "./DashboardConfig/bottomNavigationConfig";

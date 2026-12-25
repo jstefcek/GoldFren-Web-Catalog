@@ -320,7 +320,7 @@ Append `export/` to a versioned list path before its query string. Exports requi
 - [x] Reserve `/admin/*` for React and move Django admin to `/django-admin/` in [development Nginx](../Docker/nginx/default.dev.conf), [production Nginx](../Docker/nginx/default.prod.conf) and [Django URLs](../Backend/goldfren/urls.py). Keep public and legacy API routes available.
 - [x] Separate the public and admin route trees, layouts and translation namespaces within one application build. Reuse shared components.
 - [x] Restore and verify the session with loading and error states in [the route guard](../Frontend/src/utils/ProtectedRoutes.jsx). Apply page-level permission checks before loading protected admin pages.
-- [x] Lazy-load the [admin entry point](../Frontend/src/App.jsx), admin translations and individual dashboard pages. Preserve lazy Excel loading. The production build emitted separate admin, chart and Excel chunks.
+- [x] Lazy-load the [admin entry point](../Frontend/src/App.jsx), admin translations and individual dashboard pages. The production build emits separate admin and chart chunks.
 - [ ] Verify login redirects, refreshes, deep links, expired sessions, unauthorized access and logout. Confirm a direct visit to an admin URL while logged out does not fetch dashboard code or data.
 - [ ] Compare the production bundle and browser network trace against Phase 0. Check the home page, public search, product detail and login. Verify when charts and edit dialog code load.
 
@@ -339,7 +339,7 @@ The React dashboard uses `/admin/*`, and Django administration uses `/django-adm
 - [ ] Finish and verify invalidation of affected lists, details and statistics after edits, including public compatibility results after vehicle assignment changes.
 - [ ] Test rapid filtering, back and forward navigation, session expiry, empty results, failed requests and recovery.
 
-Public product lists, detail and variants, vehicle compatibility, both home search modes, and the migrated administration grids use TanStack Query. Product listings, product search results and compatibility grids request a single v2 page for each filter, sort or page change. Public CSV, Excel and printing continue to use selected rows across pages.
+Public product lists, detail and variants, vehicle compatibility, both home search modes, and the migrated administration grids use TanStack Query. Product listings, product search results and compatibility grids request a single v2 page for each filter, sort or page change. Public CSV and printing continue to use selected rows across pages.
 
 **Complete when** page changes fetch only the required data, stale responses cannot replace newer results and private data cannot carry over between users.
 
@@ -351,7 +351,7 @@ Public product lists, detail and variants, vehicle compatibility, both home sear
 - [x] Build the shared table, toolbar, filters, pagination, column visibility, selection, export, loading, empty and error components. Keep admin actions permission-aware.
 - [x] Enable manual server-side pagination and supported sorts and filters. Supply the filtered row count and translate the zero-based UI index to the one-based API page.
 - [x] Offer page sizes 10, 25, 50 and 100. Use stable row IDs, including disc variants. Keep selection across pages and clear it when filters change.
-- [x] Preserve selected-row CSV, Excel and printing. Provide a server-generated CSV of all filtered vehicles and verify the API's page, selected and all-matching CSV scopes.
+- [x] Preserve selected-row CSV and printing. Provide a server-generated CSV of all filtered vehicles and verify the API's page, selected and all-matching CSV scopes.
 - [x] Preserve existing add, edit and publish actions. Verify representative vehicle and product writes, publication auditing and rollback in the backend contracts.
 - [x] Apply public product, product search and compatibility grid filters and sorts before paging in the v2 API.
 - [ ] Verify all page sizes, selection, export counts and labels across pages in the browser. Confirm users can distinguish current-page, selected-row and all-filtered exports where offered.
@@ -363,9 +363,9 @@ Public product lists, detail and variants, vehicle compatibility, both home sear
 
 The public pilot remembers visible columns by table type and keeps product links available. Selection persists across pages and clears when filters change. Exports use the selected rows and their configured fields even when a column is hidden on screen. Catalog paging and supported sorts still use the v2 API.
 
-The vehicle pilot supports selected-row CSV, Excel and printing, plus a server-generated CSV of all filtered vehicles. The edit form retrieves the raw vehicle record before saving, including an unset end year and the vehicle note. Private query data is cleared when the session ends or changes.
+The vehicle pilot supports selected-row CSV and printing, plus a server-generated CSV of all filtered vehicles. The edit form retrieves the raw vehicle record before saving, including an unset end year and the vehicle note. Private query data is cleared when the session ends or changes.
 
-Product, manufacturer and account grids use server-side paging, sorting and grouped filters. Product editors fetch the full base record when opened. Manufacturer fitment reports page each published category and load all matching rows only when exporting the multi-sheet workbook. Website analytics retain their date ranges and sortable report tables, with a matching traffic chart on the dashboard.
+Product, manufacturer and account grids use server-side paging, sorting and grouped filters. Product editors fetch the full base record when opened. Manufacturer fitment reports page each published category and load all matching rows only when exporting the CSV, which groups fitments by product category. Website analytics retain their date ranges and sortable report tables, with a matching traffic chart on the dashboard.
 
 **Complete when** public and admin grids share one implementation, exports are correct across pages and the browser no longer downloads whole datasets for normal pagination.
 

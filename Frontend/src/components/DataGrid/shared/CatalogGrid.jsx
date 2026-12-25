@@ -15,7 +15,7 @@ import {
 } from "@tanstack/react-table";
 import { SearchX } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router";
 import { useGridUrl, usePublicGrid } from "../../../hooks/UsePublicGrid";
 import { useAdminGrid } from "../../../hooks/UseAdminCatalogQuery";
 import { RequestError, RouteLoading } from "../../../utils/RouteState";
