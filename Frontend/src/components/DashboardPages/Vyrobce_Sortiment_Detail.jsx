@@ -6,6 +6,7 @@ import { EXPORT_COLUMNS } from "../../config/export_columns";
 import { useAuth } from "../../services/authContext";
 import { catalogApi, retryRead } from "../../services/apiClient";
 import { useAdminCatalogRead } from "../../hooks/UseAdminCatalogQuery";
+import { useRememberedState } from "../../hooks/UseRememberedState";
 import { addMediaUrls, readCatalogCollection, readCatalogPage } from "../../hooks/UseCatalogQuery";
 import { ExportToCSV } from "../../utils/ExportFunctions/ExportCSV";
 import { RequestError, RouteLoading } from "../../utils/RouteState";
@@ -35,7 +36,10 @@ async function readReportCategories(_path, { params, signal, token }) {
 
 function ManufacturerResults({ summaries, manufacturer, params, exporting, disabled, exportError, onExport }) {
   const { t, i18n } = useTranslation(["admin", "translation"]);
-  const [selectedCategory, setSelectedCategory] = useState(null);
+  const { userInfo } = useAuth();
+  const [selectedCategory, setSelectedCategory] = useRememberedState(
+    `private.${userInfo.raw.user.id}.manufacturer-report.${manufacturer.value}.category`, null,
+  );
   const [visited, setVisited] = useState([]);
   const active = summaries.some(([category]) => category === selectedCategory) ? selectedCategory : summaries[0][0];
   const number = new Intl.NumberFormat(i18n.resolvedLanguage);
@@ -94,8 +98,9 @@ export default function VyrobceSortimentDetail() {
   const { t } = useTranslation(["admin", "translation"]);
   const { userInfo } = useAuth();
   const queryClient = useQueryClient();
-  const [selected, setSelected] = useState(null);
-  const [submitted, setSubmitted] = useState(null);
+  const viewKey = `private.${userInfo.raw.user.id}.manufacturer-report`;
+  const [selected, setSelected] = useRememberedState(viewKey + ".selected", null);
+  const [submitted, setSubmitted] = useRememberedState(viewKey + ".submitted", null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState(false);
   const params = { vyrobce_kod: submitted?.value };

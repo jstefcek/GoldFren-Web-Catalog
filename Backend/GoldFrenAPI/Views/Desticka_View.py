@@ -182,18 +182,18 @@ def get_vozidla_for_desticka_view(request):
 @permission_classes([IsAuthenticated, IsInternalUser])
 def update_desticka_view(request, desticka_id):
     """Update an existing desticka as an internal catalog user."""
-    return write_catalog_record(request, update_desticka, "Desticka", product_id=desticka_id)
+    return write_catalog_record(request, update_desticka, "Desticka", "desticky", product_id=desticka_id)
 
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def create_desticka_view(request):
     """Create a new desticka as an internal catalog user."""
-    return write_catalog_record(request, create_desticka, "Desticka", id_field="desticka_id")
+    return write_catalog_record(request, create_desticka, "Desticka", "desticky", id_field="desticka_id")
 
 
 @api_view(["PATCH"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def desticka_publication_view(request, desticka_id):
     """Change the publication state of the selected desticka."""
-    return publish_product(request, desticka_publication, "Desticka", desticka_id)
+    return publish_product(request, desticka_publication, "Desticka", "desticky", desticka_id)

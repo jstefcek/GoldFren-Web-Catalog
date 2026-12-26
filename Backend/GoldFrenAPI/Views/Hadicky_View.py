@@ -186,18 +186,18 @@ def get_vozidla_for_hadicka_view(request):
 @permission_classes([IsAuthenticated, IsInternalUser])
 def update_hadicka_view(request, hadicka_id):
     """Update an existing hadicka as an internal catalog user."""
-    return write_catalog_record(request, update_hadicka, "Hadicka", product_id=hadicka_id)
+    return write_catalog_record(request, update_hadicka, "Hadicka", "hadicky", product_id=hadicka_id)
 
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def create_hadicka_view(request):
     """Create a new hadicka as an internal catalog user."""
-    return write_catalog_record(request, create_hadicka, "Hadicka", id_field="hadicka_id")
+    return write_catalog_record(request, create_hadicka, "Hadicka", "hadicky", id_field="hadicka_id")
 
 
 @api_view(["PATCH"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def hadicka_publication_view(request, hadicka_id):
     """Change the publication state of the selected hadicka."""
-    return publish_product(request, hadicka_publication, "Hadicka", hadicka_id)
+    return publish_product(request, hadicka_publication, "Hadicka", "hadicky", hadicka_id)

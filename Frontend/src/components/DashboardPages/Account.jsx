@@ -1,11 +1,15 @@
 import { useRef, useState } from "react";
-import { Check, CheckCircle2, Clock3, Copy, Eye, EyeOff, KeyRound, LoaderCircle, LogIn, LogOut, ShieldCheck, UserRound } from "lucide-react";
+import { Activity, Check, CheckCircle2, Clock3, Copy, Eye, EyeOff, KeyRound, LoaderCircle, LogIn, LogOut, ShieldCheck, UserRound } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useAdminCatalogRead } from "../../hooks/UseAdminCatalogQuery";
+import { useUnsavedChanges } from "../../hooks/UseUnsavedChanges";
 import { useAuth } from "../../services/authContext";
 import { catalogApi, requestJson } from "../../services/apiClient";
 import { RequestError, RouteLoading } from "../../utils/RouteState";
+import { formatActivityDate } from "../../utils/activityDate";
 import { AdminPage, AdminPageHeading } from "./AdminPage";
+import AuditHistory from "./AuditHistory";
 import RecordDialog from "../ui/Custom_RecordDialog";
 import { Button } from "../ui/shadcn/button";
 import { Card } from "../ui/shadcn/card";
@@ -96,6 +100,7 @@ const profileFields = [
 function ProfileForm({ user }) {
   const { t } = useTranslation(["admin", "translation"]);
   const { userInfo, refreshSession, logout } = useAuth();
+  const queryClient = useQueryClient();
   const [values, setValues] = useState({});
   const [saved, setSaved] = useState(false);
   const [errors, setErrors] = useState({});
@@ -104,6 +109,7 @@ function ProfileForm({ user }) {
   const changes = Object.fromEntries(Object.entries(values)
     .map(([name, value]) => [name, value.trim()])
     .filter(([name, value]) => value !== (user[name] || "")));
+  const guard = useUnsavedChanges(Boolean(Object.keys(changes).length));
 
   const submit = async (event) => {
     event.preventDefault();
@@ -128,6 +134,8 @@ function ProfileForm({ user }) {
         body: JSON.stringify(changes),
       });
       refreshSession(token, profile);
+      guard.release();
+      queryClient.invalidateQueries({ queryKey: ["catalog", "private", "audit"] });
       setValues({});
       setSaved(true);
     } catch (error) {
@@ -181,7 +189,7 @@ function ProfileForm({ user }) {
         <p role="status" className="text-sm font-medium text-green-800">{saved && t(account + "profile_saved")}</p>
         <div className="ml-auto flex flex-wrap gap-2">
           {Object.keys(values).length > 0 && (
-            <Button variant="outline" disabled={saving} onClick={() => { setValues({}); setErrors({}); }}>
+            <Button variant="outline" disabled={saving} onClick={() => guard.close(() => { setValues({}); setErrors({}); })}>
               {t(account + "password_change_decline_text")}
             </Button>
           )}
@@ -195,7 +203,7 @@ function ProfileForm({ user }) {
   );
 }
 
-function RecentSignIns({ activity, date, time }) {
+function RecentSignIns({ activity }) {
   const { t } = useTranslation(["admin", "translation"]);
   const signIns = activity.data?.sign_ins ?? [];
   return (
@@ -205,17 +213,19 @@ function RecentSignIns({ activity, date, time }) {
         <RequestError message={t("error.loading_failed")} retryLabel={t("error.retry")} onRetry={() => activity.refetch()} />
       ) : signIns.length ? (
         <ol className="divide-y divide-gray-100 px-4 sm:px-5">
-          {signIns.map(({ id, signed_in_at }) => {
-            const timestamp = new Date(signed_in_at);
-            return (
-              <li key={id}>
-                <time dateTime={signed_in_at} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-3 text-sm">
-                  <span className="inline-flex items-center gap-2 font-medium text-gray-950"><Clock3 aria-hidden="true" className="size-4 text-gray-500" />{date.format(timestamp)}</span>
-                  <span className="tabular-nums text-gray-600">{time.format(timestamp)}</span>
-                </time>
-              </li>
-            );
-          })}
+          {signIns.map(({ id, signed_in_at, ip_address }) => (
+            <li key={id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3">
+              <time dateTime={signed_in_at} className="inline-flex items-center gap-2 text-sm font-medium text-gray-950 tabular-nums">
+                <Clock3 aria-hidden="true" className="size-4 text-gray-500" />
+                {formatActivityDate(signed_in_at)}
+              </time>
+              <span className="min-w-0 wrap-anywhere text-sm text-gray-600">
+                {ip_address ? (
+                  <>{t(account + "sign_in_ip")} <bdi className="font-medium text-gray-900 tabular-nums">{ip_address}</bdi></>
+                ) : t(account + "sign_in_ip_unavailable")}
+              </span>
+            </li>
+          ))}
         </ol>
       ) : <p className="px-4 py-5 text-sm text-gray-600 sm:px-5">{t(account + "no_sign_ins")}</p>}
     </Card>
@@ -232,6 +242,8 @@ function PasswordDialog({ onClose }) {
   const submitting = useRef(false);
   const matches = Boolean(form.confirm) && form.new === form.confirm;
   const longEnough = Boolean(form.new.trim()) && form.new.length >= 8;
+  const guard = useUnsavedChanges(Object.values(form).some(Boolean));
+  const close = () => guard.close(onClose);
 
   const changePassword = async (event) => {
     event.preventDefault();
@@ -284,7 +296,7 @@ function PasswordDialog({ onClose }) {
   };
 
   return (
-    <RecordDialog title={t(account + "password_change_text")} className="max-w-md" onClose={onClose} saving={saving}>
+    <RecordDialog title={t(account + "password_change_text")} className="max-w-md" onClose={close} saving={saving}>
       <form className="space-y-4" onSubmit={changePassword} noValidate aria-busy={saving || undefined}>
         <p className="text-sm text-gray-600">{t(account + "password_sign_out_notice")}</p>
         <Input type="text" name="username" autoComplete="username" value={userInfo.username} readOnly hidden />
@@ -337,7 +349,7 @@ function PasswordDialog({ onClose }) {
         })}
         {errors.form && <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2.5 text-sm text-red-800">{errors.form}</p>}
         <div className="flex flex-wrap justify-end gap-2 border-t border-gray-200 pt-4">
-          <Button variant="outline" disabled={saving} onClick={onClose}>{t(account + "password_change_decline_text")}</Button>
+          <Button variant="outline" disabled={saving} onClick={close}>{t(account + "password_change_decline_text")}</Button>
           <Button type="submit" disabled={saving}>{t(account + (saving ? "password_change_loading_text" : "save_password"))}</Button>
         </div>
       </form>
@@ -354,7 +366,6 @@ export default function AccountLayout() {
   if (!user) return <AdminPage><p>{t(account + "not_logged_in_text")}</p></AdminPage>;
 
   const date = new Intl.DateTimeFormat(i18n.resolvedLanguage, { dateStyle: "medium" });
-  const time = new Intl.DateTimeFormat(i18n.resolvedLanguage, { timeStyle: "medium" });
   const sessionTime = new Intl.DateTimeFormat(i18n.resolvedLanguage, { dateStyle: "medium", timeStyle: "short" });
   const expiry = new Date(userInfo.raw.expire * 1000);
 
@@ -363,7 +374,7 @@ export default function AccountLayout() {
       <AdminPageHeading title={t(account + "page_title")} description={t(account + "page_title_paragraph")} />
       <Profile user={user} memberSince={activity.data?.member_since} date={date} />
       <div className="mt-5 grid items-start gap-5 lg:grid-cols-2">
-        <RecentSignIns activity={activity} date={date} time={time} />
+        <RecentSignIns activity={activity} />
         <Card className="overflow-hidden" role="region" aria-labelledby="account-security">
           <AccountCardHeader icon={ShieldCheck} id="account-security" title={t(account + "security")} />
           <div className="divide-y divide-gray-100 px-4 sm:px-5">
@@ -384,6 +395,10 @@ export default function AccountLayout() {
           </div>
         </Card>
       </div>
+      <Card className="mt-5 overflow-hidden" role="region" aria-labelledby="account-audit">
+        <AccountCardHeader icon={Activity} id="account-audit" title={t("admin.audit.title")} />
+        <AuditHistory endpoint={catalogApi("auth/audit/")} />
+      </Card>
       {editing && <PasswordDialog onClose={() => setEditing(false)} />}
     </AdminPage>
   );

@@ -16,12 +16,13 @@ from rest_framework_simplejwt.views import TokenViewBase
 from Accounts.models import AccountSignIn
 from GoldFrenAPI.Authentication.Account_Queries import users_for_group
 from GoldFrenAPI.Authentication.Auth_Permissions import (
-    CanAccessUser, CanAddUsers, CanViewUsers, IsInternalUser, has_catalog_access,
+    CanAccessUser, CanAddUsers, CanViewUserAudit, CanViewUsers, IsInternalUser, has_catalog_access,
 )
 from GoldFrenAPI.Authentication.Auth_Serializers import (
     RECENT_SIGN_INS, ChangePasswordSerializer, GroupBasedAccessTokenSerializer, OwnProfileSerializer,
     RegisterUserSerializer, UpdateUserSerializer, UserSerializer, dashboard_user,
 )
+from GoldFrenAPI.Services.audit import AuditFilterSerializer, AuditLogFilterSerializer, audit_page, record_account_event
 from goldfren.database import CORE_DB
 
 
@@ -77,13 +78,61 @@ def get_account_activity(request):
     """Return only the signed-in account's profile dates and recent sign-ins."""
     try:
         sign_ins = list(AccountSignIn.objects.filter(user=request.user)
-                        .values("id", "signed_in_at")[:RECENT_SIGN_INS])
+                        .values("id", "signed_in_at", "ip_address")[:RECENT_SIGN_INS])
     except DatabaseError as error:
         return account_database_error(error)
     return Response({
         "member_since": request.user.date_joined,
         "sign_ins": sign_ins,
     }, headers={"Cache-Control": "no-store"})
+
+
+def audit_response(request, actor_id=None):
+    filter_class = AuditLogFilterSerializer if actor_id is None else AuditFilterSerializer
+    filters = filter_class(data=request.query_params)
+    filters.is_valid(raise_exception=True)
+    try:
+        page = audit_page(actor_id, **filters.validated_data)
+    except DatabaseError as error:
+        return account_database_error(error)
+    return Response(page, headers={"Cache-Control": "no-store"})
+
+
+@api_view(["GET"])
+@permission_classes([IsInternalUser])
+def get_own_audit(request):
+    """Return only the signed-in actor's audit events."""
+    return audit_response(request, request.user.pk)
+
+
+@api_view(["GET"])
+@permission_classes([CanViewUserAudit])
+def get_user_audit(request, user_id):
+    """Return the chosen account's audit events to authorized administrators."""
+    try:
+        get_object_or_404(User, pk=user_id)
+    except DatabaseError as error:
+        return account_database_error(error)
+    return audit_response(request, user_id)
+
+
+@api_view(["GET"])
+@permission_classes([CanViewUserAudit])
+def get_audit_log(request):
+    """Return audit records across accounts to administrators with audit access."""
+    return audit_response(request)
+
+
+@api_view(["POST"])
+@permission_classes([IsInternalUser])
+@throttle_classes([AccountWriteThrottle])
+def record_sign_out(request):
+    """Record an explicit dashboard sign-out."""
+    try:
+        record_account_event(request.user.pk, "signed_out")
+    except DatabaseError as error:
+        return account_database_error(error)
+    return Response({"message": "Sign-out recorded."}, headers={"Cache-Control": "no-store"})
 
 
 @api_view(["PATCH"])
@@ -98,7 +147,10 @@ def update_own_profile(request):
                 raise PermissionDenied("An active internal account is required.")
             serializer = OwnProfileSerializer(user, data=request.data, partial=True)
             serializer.is_valid(raise_exception=True)
+            changed = [field for field, value in serializer.validated_data.items() if getattr(user, field) != value]
             serializer.save()
+            if changed:
+                record_account_event(user.pk, "profile_updated", fields=changed)
             return Response(dashboard_user(user), headers={"Cache-Control": "no-store"})
     except DatabaseError as error:
         return account_database_error(error)
@@ -130,6 +182,7 @@ def change_user_password(request):
             serializer = ChangePasswordSerializer(data=request.data, context={"user": user})
             serializer.is_valid(raise_exception=True)
             serializer.save()
+            record_account_event(user.pk, "password_changed")
     except DatabaseError as error:
         return account_database_error(error)
     return Response({"message": "Password changed successfully"})
@@ -176,7 +229,10 @@ class UserDetailView(APIView):
                     user, data=request.data, partial=True, context={"request": request},
                 )
                 serializer.is_valid(raise_exception=True)
+                changed = [field for field, value in serializer.validated_data.items() if getattr(user, field) != value]
                 serializer.save()
+                if changed:
+                    record_account_event(request.user.pk, "account_updated", target=user, fields=changed)
                 return Response(UserSerializer(user).data, headers={"Cache-Control": "no-store"})
         except DatabaseError as error:
             return account_database_error(error)

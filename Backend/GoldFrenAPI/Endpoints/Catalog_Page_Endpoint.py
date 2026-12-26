@@ -1,7 +1,10 @@
 from django.urls import include, re_path
 
+from GoldFrenAPI.Authentication.Auth_View import get_audit_log
 from GoldFrenAPI.urls import urlpatterns as operation_patterns
-from GoldFrenAPI.Views.Catalog_Page_View import export_catalog, get_admin_product, get_admin_vehicle, get_catalog_page, get_disc_detail
+from GoldFrenAPI.Views.Catalog_Page_View import (
+    export_catalog, get_admin_manufacturer, get_admin_product, get_admin_vehicle, get_catalog_page, get_disc_detail,
+)
 from GoldFrenAPI.Views.Vozidla_View import get_vozidlo_filtered_view, get_vozidlo_sortiment_view
 
 
@@ -21,6 +24,7 @@ VEHICLE_ID = r"(?P<vehicle_id>[0-9]+)"
 # Lists use versioned queries before the shared detail, write, authentication and metrics operations.
 urlpatterns = [
     *listing_routes("users", "v2_users", "users"),
+    re_path(r"^audit/?$", get_audit_log, name="v2_audit_log"),
     re_path(r"^novinky/?$", get_catalog_page, {"resource": "news"}, name="v2_product_news"),
     re_path(r"^vozidla/options/?$", get_vozidlo_filtered_view, name="v2_vehicle_options"),
     re_path(r"^vozidla/sortiment/summary/?$", get_vozidlo_sortiment_view, name="v2_vehicle_catalog_summary"),
@@ -31,6 +35,7 @@ urlpatterns = [
     *listing_routes("vozidla/filter", "v2_vehicle_search", "vozidla"),
     *listing_routes("vozidla/vyrobce", "v2_manufacturers", "vyrobci"),
     *listing_routes("vozidla/vyrobce/admin", "v2_admin_manufacturers", "admin_manufacturers"),
+    re_path(r"^vozidla/vyrobce/admin/(?P<manufacturer_id>[0-9]+)/?$", get_admin_manufacturer, name="v2_admin_manufacturer"),
     *listing_routes("sortiment", "v2_manufacturer_fitments", "sortiment", required_parameter=("vyrobce_kod", "vyrobce")),
     *listing_routes(f"sortiment/{PRODUCT}", "v2_manufacturer_report", "manufacturer_report", required_parameter=("vyrobce_kod", "vyrobce")),
     *listing_routes("vozidla/sortiment", "v2_vehicle_fitments", "sortiment", required_parameter=("vozidlo_kod", "vehicle_id")),

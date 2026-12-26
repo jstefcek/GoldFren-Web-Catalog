@@ -220,6 +220,23 @@ def get_admin_vehicle(request, vehicle_id):
 
 @api_view(["GET"])
 @permission_classes([IsInternalUser])
+def get_admin_manufacturer(request, manufacturer_id):
+    """Load a single manufacturer for the dashboard record view."""
+    try:
+        listing = manufacturers_query(
+            states=True, ordering="nazev", search="", include_updated_at=True,
+            record_id=CatalogIDField().run_validation(manufacturer_id),
+        )
+        _, rows = listing.page(1, 1)
+    except DatabaseError as error:
+        return listing_failed(error)
+    if not rows:
+        raise NotFound("Manufacturer not found.")
+    return Response(rows[0], headers={"Cache-Control": "no-store"})
+
+
+@api_view(["GET"])
+@permission_classes([IsInternalUser])
 def get_admin_product(request, category, product_id):
     """Load editable fields for a single base product."""
     try:

@@ -24,6 +24,12 @@ admin.site.unregister(Group)
 class SystemUserAdmin(SystemAccountAdmin, UserAdmin):
     """Manage system user roles, passwords and permissions."""
 
+    def get_readonly_fields(self, request, obj=None):
+        fields = super().get_readonly_fields(request, obj)
+        if obj is not None and obj.pk == request.user.pk:
+            return (*fields, "is_active")
+        return fields
+
 
 @admin.register(Group)
 class SystemGroupAdmin(SystemAccountAdmin, GroupAdmin):

@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connections, transaction
 
-from Catalog.schema import REPOSITORY_TABLES, TABLES
+from Catalog.schema import CATALOG_METADATA_TABLES, REPOSITORY_TABLES, TABLES
 from Catalog.snapshots import table_snapshot
 from goldfren.database import CATALOG_DB
 
@@ -49,7 +49,7 @@ class Command(BaseCommand):
                 with transaction.atomic(using=connection.alias), connection.cursor() as cursor:
                     cursor.execute("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")
                     source_tables = {row[0] for row in cursor.fetchall()}
-                    extra = source_tables - set(TABLES) - {"django_migrations", "catalog_import"}
+                    extra = source_tables - set(TABLES) - CATALOG_METADATA_TABLES
                     missing = set(REPOSITORY_TABLES) - source_tables
                     if extra or missing:
                         raise CommandError(

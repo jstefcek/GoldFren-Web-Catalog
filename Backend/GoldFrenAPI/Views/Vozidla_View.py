@@ -185,14 +185,14 @@ def get_vozidlo_available_sortiment_view(request, vozidlo_id, sortiment_type):
 @permission_classes([IsAuthenticated, IsInternalUser])
 def update_vozidlo_view(request, vozidlo_id):
     """Update a vehicle and record the authenticated editor."""
-    return write_catalog_record(request, update_vozidlo, "Vozidlo", product_id=vozidlo_id)
+    return write_catalog_record(request, update_vozidlo, "Vozidlo", "vozidla", product_id=vozidlo_id)
 
 
 @api_view(["PUT"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def update_vyrobce_view(request, vyrobce_kod):
     """Update the manufacturer as the authenticated editor."""
-    return write_catalog_record(request, update_vyrobce, "Vyrobce", product_id=vyrobce_kod)
+    return write_catalog_record(request, update_vyrobce, "Vyrobce", "vyrobce", product_id=vyrobce_kod)
 
 
 @api_view(['PUT'])
@@ -224,11 +224,11 @@ def update_vozidlo_sortiment_view(request, vozidlo_id):
 @permission_classes([IsAuthenticated, IsInternalUser])
 def create_vozidlo_view(request):
     """Create a catalog vehicle and return its generated ID."""
-    return write_catalog_record(request, create_vozidlo, "Vozidlo", id_field="vozidlo_id")
+    return write_catalog_record(request, create_vozidlo, "Vozidlo", "vozidla", id_field="vozidlo_id")
 
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def create_vyrobce_view(request):
     """Create a catalog manufacturer and return its generated ID."""
-    return write_catalog_record(request, create_vyrobce, "Vyrobce", id_field="vyrobce_id")
+    return write_catalog_record(request, create_vyrobce, "Vyrobce", "vyrobce", id_field="vyrobce_id")

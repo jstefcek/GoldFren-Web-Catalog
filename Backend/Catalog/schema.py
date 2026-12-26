@@ -22,12 +22,13 @@ DATASET = (
 REPOSITORY_TABLES = tuple(table for _, table in DATASET)
 HOSE_DETAIL_TABLES = ("d_hadicka_prislusenstvi", "d_hadicka_trubicka")
 TABLES = REPOSITORY_TABLES + HOSE_DETAIL_TABLES
+CATALOG_METADATA_TABLES = {"django_migrations", "catalog_import", "catalog_audit_event"}
 SQL_DIR = Path(__file__).parent / "migrations" / "sql"
 CORE_TABLES = {
     "django_migrations", "django_content_type", "django_admin_log", "django_session",
     "auth_permission", "auth_group", "auth_group_permissions", "auth_user",
     "auth_user_groups", "auth_user_user_permissions", "accounts_accountimport",
-    "accounts_legacyidentity", "accounts_signin",
+    "accounts_legacyidentity", "accounts_signin", "accounts_audit_event",
 }
 
 
@@ -47,7 +48,7 @@ def validate_schema():
     ).read_text(), re.MULTILINE))
     expected = {
         CORE_DB: (CORE_TABLES, set()),
-        CATALOG_DB: (set(TABLES) | {"django_migrations", "catalog_import"}, views),
+        CATALOG_DB: (set(TABLES) | CATALOG_METADATA_TABLES, views),
     }
     for alias, (expected_tables, expected_views) in expected.items():
         with connections[alias].cursor() as cursor:

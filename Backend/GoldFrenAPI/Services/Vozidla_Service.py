@@ -10,6 +10,7 @@ from GoldFrenAPI.Repositories.vehicles import (
     remove_assignments,
 )
 from GoldFrenAPI.Services.catalog_cache import invalidate_vehicle_assignments_on_commit
+from GoldFrenAPI.Services.catalog_audit import catalog_snapshot, record_catalog_event
 from goldfren.database import CATALOG_DB
 
 from GoldFrenAPI.Models.Vyrobce import Vyrobce
@@ -309,6 +310,8 @@ def update_vozidlo_sortiment(vozidlo_id, changes, editor_id):
             if operations.get("INS"):
                 add_assignments(vozidlo_id, category, operations["INS"], editor_id)
 
+        record_catalog_event(editor_id, "assignments_updated", "vozidla", vozidlo_id,
+                             catalog_snapshot("vozidla", vozidlo_id), {"assignments": changes})
         invalidate_vehicle_assignments_on_commit(vozidlo_id)
     return True
 

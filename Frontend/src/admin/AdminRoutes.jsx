@@ -11,6 +11,8 @@ import "./languages/setup";
 const MainDashboard = lazy(() => import("../pages/AdminDashboard/MainDashboard"));
 const Account = lazy(() => import("../pages/AdminDashboard/Account"));
 const Users_Detail = lazy(() => import("../pages/AdminDashboard/Users_Detail"));
+const AuditLog = lazy(() => import("../pages/AdminDashboard/AuditLog"));
+const AuditRecord = lazy(() => import("../pages/AdminDashboard/AuditRecord"));
 const Vehicle_Detail = lazy(() => import("../pages/AdminDashboard/Vehicle_Detail"));
 const Sortiment_Detail = lazy(() => import("../pages/AdminDashboard/Sortiment_Detail"));
 const VyrobceSortimentPage = lazy(() => import("../pages/AdminDashboard/Vyrobce_Sortiment"));
@@ -32,6 +34,8 @@ export default function AdminRoutes() {
             {/* Main Dashboard and users page */}
             <Route path="dashboard" element={<MainDashboard />} />
             <Route path="users" element={<ProtectedRoute permission="canViewUsers"><Users_Detail /></ProtectedRoute>} />
+            <Route path="audit" element={<ProtectedRoute permission="canViewAudit"><AuditLog /></ProtectedRoute>} />
+            <Route path="records/:resource/:id" element={<AuditRecord />} />
 
             {/* Sortiment and vehicle pages */}
             <Route path="manufacturer-data" element={<VyrobceSortimentPage />} />

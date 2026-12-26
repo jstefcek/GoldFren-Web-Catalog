@@ -1,4 +1,10 @@
 {
+  "unsaved": {
+    "title": "Discard unsaved changes?",
+    "description": "Your changes will be lost if you continue.",
+    "stay": "Keep editing",
+    "discard": "Discard changes"
+  },
   "site_title": "GOLDfren Catalog | Brake Parts",
   "seo": {
     "catalog_description": "Find GOLDfren brake pads, discs, calipers, hoses, adapters, pumps and accessories by vehicle or part number.",
@@ -27,6 +33,7 @@
   "not_found": "Nothing found",
   "prislusenstvi": "Accessories",
   "catalog": {
+    "back_to_results": "Back to results",
     "navigation": "Catalog navigation",
     "specifications": "Specifications",
     "cross_references": "Cross-reference numbers",
@@ -180,6 +187,7 @@
       }
     },
   "datagrid": {
+    "active_filters": "Active filters",
     "show_password": "Show password",
     "hide_password": "Hide password",
     "actions": "Actions",

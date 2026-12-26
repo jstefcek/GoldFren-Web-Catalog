@@ -44,6 +44,16 @@ class CanViewUsers(BasePermission):
         return has_account_permission(request.user, "view")
 
 
+def can_view_user_audit(user):
+    """Require account access and explicit permission to read another user's activity."""
+    return has_account_permission(user, "view") and user.has_perm("Accounts.view_catalog_audit")
+
+
+class CanViewUserAudit(BasePermission):
+    def has_permission(self, request, view):
+        return can_view_user_audit(request.user)
+
+
 class CanAddUsers(BasePermission):
     """Allow account creation for users with the Django add permission."""
 

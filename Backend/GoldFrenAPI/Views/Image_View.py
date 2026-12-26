@@ -28,7 +28,7 @@ class ImageUploadView(APIView):
             return Response({"error": "Missing fields"}, status=400)
 
         try:
-            image_url = save_image_file(sortiment, upload, file_type, component_id)
+            image_url = save_image_file(sortiment, upload, file_type, component_id, editor_id=request.user.pk)
         except InvalidUpload as error:
             return Response({"error": str(error)}, status=400)
         except (DatabaseError, OSError) as error:

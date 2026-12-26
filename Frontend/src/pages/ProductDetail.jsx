@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
-import { CarFront, ChevronDown } from "lucide-react";
+import { ArrowLeft, CarFront, ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useParams } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
 import CatalogBreadcrumbs from "../components/Catalog/CatalogBreadcrumbs";
 import PageMetadata from "../components/Catalog/PageMetadata";
 import { productDetails } from "../components/Catalog/productDetails";
@@ -11,6 +11,7 @@ import PageHeading from "../components/ui/PageHeading";
 import { Button } from "../components/ui/shadcn/button";
 import { Card } from "../components/ui/shadcn/card";
 import { useProductDetail } from "../hooks/UseCatalogQuery";
+import { useRememberedState } from "../hooks/UseRememberedState";
 import { catalogApi } from "../services/apiClient";
 import { trackSortimentItemView } from "../utils/GoogleAnalytics";
 import { RequestError, RouteLoading } from "../utils/RouteState";
@@ -128,7 +129,7 @@ function CrossReferences({ references }) {
 
 function Compatibility({ category, productId, gridCategory }) {
   const { t } = useTranslation();
-  const [showVehicles, setShowVehicles] = useState(false);
+  const [showVehicles, setShowVehicles] = useRememberedState(`public.compatibility.${category}.${productId}`, false);
 
   return (
     <Card className="p-4 sm:p-5">
@@ -154,6 +155,8 @@ function Compatibility({ category, productId, gridCategory }) {
 
 function ProductContent({ product, category, detail, canonicalPath }) {
   const { t } = useTranslation();
+  const { state } = useLocation();
+  const navigate = useNavigate();
   const { label, icon } = category;
   const isPad = label === "desticky";
   const isDisc = label === "kotouce";
@@ -172,6 +175,11 @@ function ProductContent({ product, category, detail, canonicalPath }) {
         canonicalPath={canonicalPath}
       />
       <CatalogBreadcrumbs category={category} product />
+      {state?.catalogReturn && (
+        <Button variant="ghost" size="sm" className="mb-2 -ml-2" onClick={() => navigate(-1)}>
+          <ArrowLeft aria-hidden="true" />{t("catalog.back_to_results")}
+        </Button>
+      )}
       <PageHeading
         id="product-title"
         eyebrow={t("datagrid.part_number")}

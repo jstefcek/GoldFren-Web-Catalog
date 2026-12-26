@@ -104,6 +104,9 @@ CACHES = {
 # WSGI application
 WSGI_APPLICATION = 'goldfren.wsgi.application'
 
+# Enable only when the backend is private and Nginx sets X-Real-IP from its connection.
+GOLDFREN_TRUST_NGINX_IP = os.getenv("GOLDFREN_TRUST_NGINX_IP") == "1"
+
 # Production-only Django security settings
 if not DEBUG:
     # Cookie security

@@ -15,13 +15,15 @@ USER_COLUMNS = ("row_id", *UserSerializer.Meta.fields)
 ACCOUNT_GRID_FIELDS = ("username", "first_name", "last_name", "is_valid", "is_staff", "date_joined", "last_login")
 
 
-def users_for_group(group_name, user_id):
+def users_for_group(group_name, user_id, *, include_self=False):
     """Build the existing account list, omitting the caller when a group is selected."""
     users = User.objects.prefetch_related("groups")
     if group_name:
         if not Group.objects.filter(name=group_name).exists():
             raise NotFound("Group not found.")
-        users = users.filter(groups__name=group_name).exclude(pk=user_id)
+        users = users.filter(groups__name=group_name)
+        if not include_self:
+            users = users.exclude(pk=user_id)
     return users
 
 
@@ -60,9 +62,9 @@ class AccountQuery:
         return self.rows(users.iterator(chunk_size=200))
 
 
-def accounts_query(*, ordering, search, caller_id, group=None, is_active=None, grid_filters=()):
+def accounts_query(*, ordering, search, caller_id, group=None, is_active=None, grid_filters=(), include_self=False):
     """Apply the group, status and text filters used by both account pages and exports."""
-    users = users_for_group(group, caller_id)
+    users = users_for_group(group, caller_id, include_self=include_self)
     if is_active is not None:
         users = users.filter(is_active=is_active)
     if search:

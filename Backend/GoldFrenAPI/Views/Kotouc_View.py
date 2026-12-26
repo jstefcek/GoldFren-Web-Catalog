@@ -199,18 +199,18 @@ def get_vozidla_for_kotouc_view(request):
 @permission_classes([IsAuthenticated, IsInternalUser])
 def update_kotouc_view(request, kotouc_id):
     """Update an existing kotouc as an internal catalog user."""
-    return write_catalog_record(request, update_kotouc, "Kotouc", product_id=kotouc_id)
+    return write_catalog_record(request, update_kotouc, "Kotouc", "kotouce", product_id=kotouc_id)
 
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def create_kotouc_view(request):
     """Create a new kotouc as an internal catalog user."""
-    return write_catalog_record(request, create_kotouc, "Kotouc", id_field="adapter_id")
+    return write_catalog_record(request, create_kotouc, "Kotouc", "kotouce", id_field="adapter_id")
 
 
 @api_view(["PATCH"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def kotouc_publication_view(request, kotouc_id):
     """Change the publication state of the selected kotouc."""
-    return publish_product(request, kotouc_publication, "Kotouc", kotouc_id)
+    return publish_product(request, kotouc_publication, "Kotouc", "kotouce", kotouc_id)

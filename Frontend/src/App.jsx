@@ -1,5 +1,5 @@
-import { Outlet, Route, Routes, useLocation, useNavigationType } from "react-router";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from "react";
+import { Outlet, Route, Routes, useLocation } from "react-router";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import "/src/localization/language_setup";
 import { GAnalytics, initializeGA } from "/src/utils/GoogleAnalytics";
@@ -13,6 +13,7 @@ import Footer from "/src/layouts/Footer";
 import ProtectedRoute from "./utils/ProtectedRoutes";
 import { RouteErrorBoundary, RouteLoading } from "./utils/RouteState";
 import PageMetadata from "./components/Catalog/PageMetadata";
+import { useViewScroll } from "./hooks/UseViewScroll";
 
 import { productLinks } from "./layouts/HeaderConfig/menuItemsConfig";
 import Home from "/src/pages/Home";
@@ -46,23 +47,12 @@ function PageOutlet() {
 
 // Main layout with header and footer
 function MainLayout() {
-  const { pathname, hash } = useLocation();
-  const navigationType = useNavigationType();
-  const previousPath = useRef(null);
-
-  // Show the destination heading after following a link from the footer.
-  useLayoutEffect(() => {
-    const pathChanged = previousPath.current !== pathname;
-    previousPath.current = pathname;
-    if (pathChanged && navigationType !== "POP" && !hash) {
-      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-    }
-  }, [pathname, hash, navigationType]);
-
+  const content = useRef(null);
+  useViewScroll(content, { scope: "public" });
   return (
     <div data-public-shell className="min-h-screen flex flex-col">
       <Header />
-      <main className="flex-grow">
+      <main ref={content} className="flex-grow">
         <PageOutlet />
       </main>
       <Footer />
@@ -71,13 +61,17 @@ function MainLayout() {
 }
 
 // Clean layout without header and footer
-const CleanLayout = () => (
-  <div className="min-h-screen">
-    <main className="flex-grow">
-      <PageOutlet />
-    </main>
-  </div>
-);
+function CleanLayout() {
+  const content = useRef(null);
+  useViewScroll(content, { scope: "public" });
+  return (
+    <div className="min-h-screen">
+      <main ref={content} className="flex-grow">
+        <PageOutlet />
+      </main>
+    </div>
+  );
+}
 
 function App() {
   const { t, i18n } = useTranslation();
@@ -86,6 +80,11 @@ function App() {
   useEffect(() => {
     document.documentElement.lang = language || "cs";
   }, [language]);
+  useEffect(() => {
+    const previous = window.history.scrollRestoration;
+    window.history.scrollRestoration = "manual";
+    return () => { window.history.scrollRestoration = previous; };
+  }, []);
 
   return (
     <>

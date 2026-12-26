@@ -1,4 +1,10 @@
 {
+  "unsaved": {
+    "title": "Zahodit neuložené změny?",
+    "description": "Pokud budete pokračovat, změny se ztratí.",
+    "stay": "Pokračovat v úpravách",
+    "discard": "Zahodit změny"
+  },
   "site_title": "GOLDfren Katalog | Brzdový sortiment",
   "seo": {
     "catalog_description": "Najděte brzdové destičky, kotouče, třmeny, hadičky, adaptéry, pumpy a příslušenství GOLDfren podle vozidla nebo čísla dílu.",
@@ -27,6 +33,7 @@
   "not_found": "Nenalezeno",
   "prislusenstvi": "Příslušenství",
   "catalog": {
+    "back_to_results": "Zpět na výsledky",
     "navigation": "Navigace v katalogu",
     "specifications": "Technické údaje",
     "cross_references": "Označení jiných výrobců",
@@ -179,6 +186,7 @@
     }
   },
   "datagrid": {
+    "active_filters": "Použité filtry",
     "show_password": "Zobrazit heslo",
     "hide_password": "Skrýt heslo",
     "actions": "Akce",

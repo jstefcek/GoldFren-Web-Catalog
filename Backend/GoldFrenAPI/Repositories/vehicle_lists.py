@@ -124,10 +124,13 @@ def vehicles_query(*, states, ordering, search, **filters):
     return CatalogQuery(sql, tuple(params), VEHICLE_COLUMNS, order_by(ordering, "kod ASC"))
 
 
-def manufacturers_query(*, states, ordering, search, kategorie=None, include_updated_at=False):
+def manufacturers_query(*, states, ordering, search, kategorie=None, include_updated_at=False, record_id=None):
     """Build a paginated manufacturer list filtered by category and publication."""
     conditions = ["1 = 1" if states else "COALESCE(manufacturer.publikovat, 1) = 1"]
     params = []
+    if record_id is not None:
+        conditions.append("manufacturer.kod = %s")
+        params.append(record_id)
     if kategorie is not None:
         conditions.append("manufacturer.kategorie = %s")
         params.append(kategorie)

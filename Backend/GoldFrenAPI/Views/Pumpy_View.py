@@ -191,18 +191,18 @@ def get_vozidla_for_pumpa_view(request):
 @permission_classes([IsAuthenticated, IsInternalUser])
 def update_pumpa_view(request, pumpa_id):
     """Update an existing pumpa as an internal catalog user."""
-    return write_catalog_record(request, update_pumpa, "Pumpa", product_id=pumpa_id)
+    return write_catalog_record(request, update_pumpa, "Pumpa", "pumpy", product_id=pumpa_id)
 
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def create_pumpa_view(request):
     """Create a new pumpa as an internal catalog user."""
-    return write_catalog_record(request, create_pumpa, "Pumpa", id_field="pumpa_id")
+    return write_catalog_record(request, create_pumpa, "Pumpa", "pumpy", id_field="pumpa_id")
 
 
 @api_view(["PATCH"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def pumpa_publication_view(request, pumpa_id):
     """Change the publication state of the selected pumpa."""
-    return publish_product(request, pumpa_publication, "Pumpa", pumpa_id)
+    return publish_product(request, pumpa_publication, "Pumpa", "pumpy", pumpa_id)

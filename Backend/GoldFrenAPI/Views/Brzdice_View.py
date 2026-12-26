@@ -191,18 +191,18 @@ def get_vozidla_for_brzdic_view(request):
 @permission_classes([IsAuthenticated, IsInternalUser])
 def update_brzdic_view(request, brzdic_id):
     """Update an existing brzdic as an internal catalog user."""
-    return write_catalog_record(request, update_brzdic, "Brzdic", product_id=brzdic_id)
+    return write_catalog_record(request, update_brzdic, "Brzdic", "brzdice", product_id=brzdic_id)
 
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def create_brzdic_view(request):
     """Create a new brzdic as an internal catalog user."""
-    return write_catalog_record(request, create_brzdic, "Brzdic", id_field="brzdic_id")
+    return write_catalog_record(request, create_brzdic, "Brzdic", "brzdice", id_field="brzdic_id")
 
 
 @api_view(["PATCH"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def brzdic_publication_view(request, brzdic_id):
     """Change the publication state of the selected brzdic."""
-    return publish_product(request, brzdice_publication, "Brzdic", brzdic_id)
+    return publish_product(request, brzdice_publication, "Brzdic", "brzdice", brzdic_id)

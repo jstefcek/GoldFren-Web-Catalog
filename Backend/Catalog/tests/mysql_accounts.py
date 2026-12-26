@@ -1,16 +1,18 @@
 import base64
 import csv
 import json
+from datetime import timedelta
 from io import StringIO
 
 from django.contrib.auth.models import Group, Permission, User
 from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
-from Accounts.models import AccountSignIn
+from Accounts.models import AccountAuditEvent, AccountSignIn
 from goldfren.database import CORE_DB
 
 
@@ -71,12 +73,40 @@ class AccountMySQLContracts(TestCase):
         self.assertEqual(self.client.patch(f"{accounts}{self.regular.pk}/", {"is_staff": True}, format="json").status_code, 403)
         self.assertEqual(self.client.patch(f"{accounts}{self.delegated.pk}/", {"is_valid": False}, format="json").status_code, 403)
         saved = self.client.put(f"{accounts}{self.regular.pk}/", {
-            "first_name": "Updated", "is_valid": False,
+            "first_name": "Updated",
         }, format="json")
         self.assertEqual(saved.status_code, 200)
-        self.assertFalse(saved.json()["is_valid"])
+        self.assertTrue(saved.json()["is_valid"])
         self.assertEqual(saved.json()["first_name"], "Updated")
         self.assertEqual(self.client.get("/api/goldfren/internal/users/").status_code, 200)
+
+    def test_only_superusers_can_deactivate_other_accounts(self):
+        """Require a different superuser to deactivate an account in the catalog."""
+        accounts = self.base + "users/"
+        self.delegated.is_staff = True
+        self.delegated.save(update_fields=["is_staff"])
+        self.authorize(self.delegated)
+        for user in (self.regular, self.staff, self.superuser):
+            with self.subTest(user=user.username):
+                response = self.client.patch(f"{accounts}{user.pk}/", {"is_valid": False}, format="json")
+                self.assertEqual(response.status_code, 403)
+                user.refresh_from_db()
+                self.assertTrue(user.is_active)
+
+        self.authorize(self.superuser)
+        own = self.client.put(f"{accounts}{self.superuser.pk}/", {"is_valid": False}, format="json")
+        self.assertEqual(own.status_code, 400)
+        self.superuser.refresh_from_db()
+        self.assertTrue(self.superuser.is_active)
+        for user in (self.staff, self.regular):
+            saved = self.client.patch(f"{accounts}{user.pk}/", {"is_valid": False}, format="json")
+            self.assertEqual(saved.status_code, 200)
+            self.assertFalse(saved.json()["is_valid"])
+
+        self.authorize(self.delegated)
+        reactivated = self.client.patch(f"{accounts}{self.regular.pk}/", {"is_valid": True}, format="json")
+        self.assertEqual(reactivated.status_code, 200)
+        self.assertTrue(reactivated.json()["is_valid"])
 
     def test_internal_user_can_edit_only_their_own_contact_details(self):
         """Allow self-service profile updates without granting account management."""
@@ -175,6 +205,7 @@ class AccountMySQLContracts(TestCase):
         self.assertEqual(self.client.get(self.base + "auth/session/").status_code, 401)
         self.assertEqual(self.client.get(self.base + "users/").status_code, 401)
 
+    @override_settings(GOLDFREN_TRUST_NGINX_IP=False)
     def test_activity_keeps_only_the_last_five_successful_account_sign_ins(self):
         """Return the newest successful sign-ins only to the account that owns them."""
         activity = self.base + "auth/activity/"
@@ -182,12 +213,16 @@ class AccountMySQLContracts(TestCase):
         credentials = base64.b64encode(f"{self.delegated.username}:{self.password}".encode()).decode()
         attempted = base64.b64encode(f"{self.delegated.username}:incorrect".encode()).decode()
         ids = []
-        for _ in range(7):
-            login = self.client.post(self.base + "auth/", HTTP_AUTHORIZATION=f"Basic {credentials}")
+        for index in range(1, 8):
+            login = self.client.post(
+                self.base + "auth/", HTTP_AUTHORIZATION=f"Basic {credentials}",
+                REMOTE_ADDR=f"192.0.2.{index}", HTTP_X_REAL_IP="198.51.100.10",
+            )
             self.assertEqual(login.status_code, 200)
             ids.append(AccountSignIn.objects.filter(user=self.delegated).first().id)
         self.assertEqual(self.client.post(self.base + "auth/", HTTP_AUTHORIZATION=f"Basic {attempted}").status_code, 401)
         self.assertEqual(AccountSignIn.objects.filter(user=self.delegated).count(), 5)
+        self.assertEqual(AccountAuditEvent.objects.filter(actor_id=self.delegated.pk, action="signed_in").count(), 7)
 
         self.authorize(self.reader)
         other_account = self.client.get(activity, {"user_id": self.delegated.pk})
@@ -203,7 +238,26 @@ class AccountMySQLContracts(TestCase):
         body = own.json()
         self.assertIn("member_since", body)
         self.assertEqual([row["id"] for row in body["sign_ins"]], list(reversed(ids[-5:])))
-        self.assertTrue(all(set(row) == {"id", "signed_in_at"} for row in body["sign_ins"]))
+        self.assertTrue(all(set(row) == {"id", "signed_in_at", "ip_address"} for row in body["sign_ins"]))
+        self.assertEqual([row["ip_address"] for row in body["sign_ins"]], [f"192.0.2.{index}" for index in range(7, 2, -1)])
+        self.assertFalse(AccountAuditEvent.objects.filter(actor_id=self.delegated.pk, details__has_key="ip_address").exists())
+
+    @override_settings(GOLDFREN_TRUST_NGINX_IP=True)
+    def test_recent_sign_ins_use_the_trusted_ip_and_allow_unknown_addresses(self):
+        """Store IPv6 from Nginx and leave older or invalid addresses empty."""
+        earlier = AccountSignIn.objects.create(user=self.delegated, signed_in_at=timezone.now() - timedelta(days=1))
+        credentials = base64.b64encode(f"{self.delegated.username}:{self.password}".encode()).decode()
+        for address in ("2001:0DB8:0:0::17", "192.0.2.1, 192.0.2.2", "::ffff:192.0.2.14"):
+            result = self.client.post(
+                self.base + "auth/", HTTP_AUTHORIZATION=f"Basic {credentials}", HTTP_X_REAL_IP=address,
+                REMOTE_ADDR="172.18.0.2", HTTP_X_FORWARDED_FOR="198.51.100.10",
+            )
+            self.assertEqual(result.status_code, 200)
+
+        self.authorize(self.delegated)
+        history = self.client.get(self.base + "auth/activity/").json()["sign_ins"]
+        self.assertEqual([entry["ip_address"] for entry in history], ["192.0.2.14", None, "2001:db8::17", None])
+        self.assertEqual(history[-1]["id"], earlier.pk)
 
     def test_user_export_respects_group_selection_and_permissions(self):
         """Intersect selected account IDs with the authorized, filtered account list."""
@@ -248,3 +302,24 @@ class AccountMySQLContracts(TestCase):
         self.client.force_login(self.delegated)
         self.assertEqual(self.client.get(reverse("admin:auth_user_changelist")).status_code, 403)
         self.assertEqual(self.client.get(reverse("admin:auth_group_changelist")).status_code, 403)
+
+    def test_django_admin_keeps_the_superusers_own_active_status_read_only(self):
+        """Keep the caller's status out of the system admin form and any submitted changes."""
+        self.client.force_login(self.superuser)
+        own = reverse("admin:auth_user_change", args=[self.superuser.pk])
+        other = reverse("admin:auth_user_change", args=[self.staff.pk])
+        self.assertNotIn("is_active", self.client.get(own).context["adminform"].form.fields)
+        self.assertIn("is_active", self.client.get(other).context["adminform"].form.fields)
+        change = self.client.post(own, {
+            "username": self.superuser.username,
+            "first_name": "Updated",
+            "is_staff": "on",
+            "is_superuser": "on",
+            "is_active": "",
+            "date_joined_0": "2026-01-01",
+            "date_joined_1": "12:00:00",
+        })
+        self.assertEqual(change.status_code, 302)
+        self.superuser.refresh_from_db()
+        self.assertEqual(self.superuser.first_name, "Updated")
+        self.assertTrue(self.superuser.is_active)

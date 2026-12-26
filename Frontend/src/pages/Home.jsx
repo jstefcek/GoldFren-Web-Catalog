@@ -62,6 +62,7 @@ function Home() {
   const search = parseSearch(encoded);
   const draftCategory = categories.find(({ key }) => key === params.get("category"))?.key;
   const titleRef = useRef(null);
+  const scrollToResults = useRef(false);
   const vehicleSearch = search?.type === "vehicle";
 
   const summary = useCatalogRead(vehicleSearch ? catalogApi("vozidla/sortiment/summary/") : null, {
@@ -92,13 +93,15 @@ function Home() {
       next.set("category", selectedCategory);
     }
     if (next.toString() !== params.toString()) {
+      scrollToResults.current = Boolean(data);
       setParams(next, { replace: !encoded && !data, preventScrollReset: true });
     }
   };
 
   // Scroll to the result title when the submitted search is displayed.
   useEffect(() => {
-    if (!encoded || !titleRef.current) return;
+    if (!scrollToResults.current || !encoded || !titleRef.current) return;
+    scrollToResults.current = false;
     const top = titleRef.current.getBoundingClientRect().top + window.scrollY - 80;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.scrollTo({ top, behavior: reducedMotion ? "auto" : "smooth" });

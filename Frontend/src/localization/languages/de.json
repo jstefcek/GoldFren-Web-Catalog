@@ -1,4 +1,10 @@
 {
+  "unsaved": {
+    "title": "Ungespeicherte Änderungen verwerfen?",
+    "description": "Wenn Sie fortfahren, gehen Ihre Änderungen verloren.",
+    "stay": "Weiter bearbeiten",
+    "discard": "Änderungen verwerfen"
+  },
   "site_title": "GOLDfren Katalog | Bremsprogramm",
   "seo": {
     "catalog_description": "Finden Sie Bremsbeläge, Bremsscheiben, Bremssättel, Leitungen, Adapter, Pumpen und Zubehör von GOLDfren nach Fahrzeug oder Teilenummer.",
@@ -27,6 +33,7 @@
   "not_found": "Nicht gefunden",
   "prislusenstvi": "Zubehör",
   "catalog": {
+    "back_to_results": "Zurück zu den Ergebnissen",
     "navigation": "Katalognavigation",
     "specifications": "Technische Daten",
     "cross_references": "Vergleichsnummern",
@@ -180,6 +187,7 @@
     }
   },
   "datagrid": {
+    "active_filters": "Aktive Filter",
     "show_password": "Passwort anzeigen",
     "hide_password": "Passwort ausblenden",
     "actions": "Aktionen",

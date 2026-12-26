@@ -26,6 +26,7 @@ function NewsProduct({ product, category }) {
     <li className="min-w-0">
       <Link
         to={`${category.path}/${product.kod}`}
+        state={{ catalogReturn: true }}
         className="group flex h-full flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition-colors hover:border-red-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
       >
         <div className="grid aspect-[16/9] place-items-center border-b border-gray-200 bg-gray-50 p-3">

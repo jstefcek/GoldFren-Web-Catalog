@@ -5,12 +5,15 @@ from io import StringIO
 from urllib.parse import parse_qs, urlsplit
 from xml.etree import ElementTree
 
-from django.contrib.auth.models import Group, User
+from django.contrib.auth.models import Group, Permission, User
 from django.db import IntegrityError
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
+from Accounts.models import AccountAuditEvent
+from Catalog.models import CatalogAuditEvent
 from Components.MySQL import catalog_cursor
 from GoldFrenAPI.Services.Vozidla_Service import update_vozidlo_sortiment
 from GoldFrenAPI.Services.catalog_cache import vehicle_assignments_cache_key
@@ -67,6 +70,7 @@ class CatalogMySQLContracts(TestCase):
         self.assertEqual(self.read_assignments(), original)
         self.assertEqual(vehicle_assignments_cache_key(1), cache_key)
         self.assertEqual(callbacks, [])
+        self.assertFalse(CatalogAuditEvent.objects.filter(actor_id=7).exists())
 
     def test_assignment_success_updates_audit_fields_and_queues_cache_invalidation(self):
         """Verify the saved assignment and the callback that invalidates committed data."""
@@ -82,6 +86,99 @@ class CatalogMySQLContracts(TestCase):
         self.assertIsNotNone(assignments[0][3])
         self.assertEqual(len(callbacks), 1)
         self.assertNotEqual(vehicle_assignments_cache_key(1), before)
+        audit = CatalogAuditEvent.objects.get(actor_id=7)
+        self.assertEqual(audit.action, "assignments_updated")
+        self.assertEqual(audit.record_id, 1)
+        self.assertEqual(audit.details["assignments"]["adaptery"]["INS"], [{"kod": 2, "pozice": 2}])
+
+    def test_activity_is_scoped_to_the_actor_and_pages_across_databases(self):
+        """Check audit permissions and cursor boundaries when both databases have tied timestamps."""
+        internal = Group.objects.get(name="Internal")
+        actor = User.objects.create_user(username="audit-actor")
+        reader = User.objects.create_user(username="audit-reader")
+        for user in (actor, reader):
+            user.groups.add(internal)
+        permissions = Permission.objects.filter(content_type__app_label="Accounts", content_type__model="catalogaccount")
+        reader.user_permissions.add(permissions.get(codename="view_catalog_accounts"))
+        now = timezone.now()
+        CatalogAuditEvent.objects.bulk_create([
+            CatalogAuditEvent(actor_id=actor.pk, occurred_at=now, action="updated", record_id=index)
+            for index in range(1, 23)
+        ])
+        AccountAuditEvent.objects.create(actor_id=actor.pk, occurred_at=now, action="signed_in")
+        AccountAuditEvent.objects.create(actor_id=reader.pk, occurred_at=now, action="profile_updated")
+        base = "/api/goldfren/v2/"
+        admin_path = f"{base}users/{actor.pk}/audit/"
+        client = APIClient()
+        self.assertEqual(client.get(admin_path).status_code, 401)
+        global_path = base + "audit/"
+        self.assertEqual(client.get(global_path).status_code, 401)
+
+        client.force_authenticate(reader)
+        own = client.get(base + "auth/audit/", {"user_id": actor.pk}).json()["data"]
+        self.assertEqual([event["action"] for event in own], ["profile_updated"])
+        self.assertEqual(client.get(admin_path).status_code, 403)
+        self.assertEqual(client.get(global_path).status_code, 403)
+
+        reader.user_permissions.add(permissions.get(codename="view_catalog_audit"))
+        client.force_authenticate(User.objects.get(pk=reader.pk))
+        page = client.get(admin_path)
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(page["Cache-Control"], "no-store")
+        first = page.json()
+        self.assertEqual([event["record_id"] for event in first["data"]], list(range(22, 2, -1)))
+        second = client.get(admin_path, {"cursor": first["next_cursor"]}).json()
+        self.assertEqual([event["record_id"] for event in second["data"]], [2, 1, None])
+        self.assertIsNone(second["next_cursor"])
+        auth = client.get(admin_path, {"kind": "auth"}).json()["data"]
+        self.assertEqual([event["action"] for event in auth], ["signed_in"])
+        self.assertEqual(client.get(admin_path, {"cursor": "invalid"}).status_code, 400)
+        global_first = client.get(global_path).json()
+        self.assertEqual(len(global_first["data"]), 20)
+        global_second = client.get(global_path, {"cursor": global_first["next_cursor"]}).json()
+        self.assertEqual([event["actor_id"] for event in global_second["data"]], [actor.pk, actor.pk, reader.pk, actor.pk])
+        self.assertIsNone(global_second["next_cursor"])
+
+    def test_global_audit_combines_filters_and_keeps_deleted_actor_events(self):
+        """Filter across event stores without requiring all actors to still exist."""
+        admin = User.objects.create_superuser(username="global-audit-admin")
+        editor = User.objects.create_user(username="cedar-editor", first_name="Mira", last_name="Cedar")
+        deleted_actor_id = User.objects.create_user(username="former-editor").pk
+        User.objects.filter(pk=deleted_actor_id).delete()
+        now = timezone.now().replace(microsecond=0)
+        part = dict(action="updated", resource="desticky", record_id=75, record_label="PAD-75")
+        matching = CatalogAuditEvent.objects.create(
+            actor_id=editor.pk, occurred_at=now, details={"changes": {"note": {"before": "Draft", "after": "Verified"}}}, **part,
+        )
+        CatalogAuditEvent.objects.create(actor_id=editor.pk, occurred_at=now - timedelta(days=1), **part)
+        CatalogAuditEvent.objects.create(actor_id=deleted_actor_id, occurred_at=now, **part)
+        AccountAuditEvent.objects.create(actor_id=editor.pk, occurred_at=now, action="signed_in")
+        client = APIClient()
+        client.force_authenticate(admin)
+        path = "/api/goldfren/v2/audit/"
+        filters = {
+            "actor": "Mira Cedar", "kind": "catalog", "action": "updated", "resource": "desticky",
+            "record_id": 75, "search": "verified", "from_at": now.isoformat(),
+            "until_at": (now + timedelta(seconds=1)).isoformat(),
+        }
+        response = client.get(path, filters)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        event, = response.json()["data"]
+        self.assertEqual(event["id"], matching.pk)
+        self.assertEqual(event["actor"], {"username": "cedar-editor", "name": "Mira Cedar"})
+        self.assertEqual(client.get(path, {**filters, "from_at": (now - timedelta(seconds=1)).isoformat(),
+                                           "until_at": now.isoformat()}).json()["data"], [])
+        self.assertEqual(client.get(path, {**filters, "record_id": 76}).json()["data"], [])
+        self.assertEqual(client.get(path, {**filters, "search": "PAD-75"}).json()["data"][0]["id"], matching.pk)
+        deleted, = client.get(path, {"actor": f"#{deleted_actor_id}"}).json()["data"]
+        self.assertEqual(deleted["actor_id"], deleted_actor_id)
+        self.assertIsNone(deleted["actor"])
+        sign_in, = client.get(path, {"resource": "none"}).json()["data"]
+        self.assertEqual(sign_in["action"], "signed_in")
+        for invalid in ({"action": "unknown"}, {"record_id": 0}, {"from_at": "bad-date"},
+                        {"from_at": now.isoformat(), "until_at": now.isoformat()}):
+            self.assertEqual(client.get(path, invalid).status_code, 400)
 
     def test_discs_page_through_a_base_and_variant_with_tied_sort_values(self):
         """Verify distinct row IDs, filter preservation, publication, totals and bounds."""
@@ -287,12 +384,15 @@ class CatalogMySQLContracts(TestCase):
         base = "/api/goldfren/v2/"
         client = APIClient()
         report = base + "sortiment/desticky/"
+        detail = base + "vozidla/vyrobce/admin/"
         self.assertEqual(client.get(report, {"vyrobce_kod": 1}).status_code, 401)
+        self.assertEqual(client.get(detail + "1/").status_code, 401)
         staff = User.objects.create_user(username="manufacturer-report-internal")
         staff.groups.add(Group.objects.get(name="Internal"))
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(staff)}")
         with catalog_cursor() as cursor:
             cursor.execute("UPDATE d_vyrobce SET aktualizovano = '2026-07-04 10:00:00' WHERE kod = 1")
+            cursor.execute("INSERT INTO d_vyrobce (kod, kategorie, nazev, publikovat) VALUES (2, 1, 'Unpublished maker', 0)")
             cursor.execute("INSERT INTO c_vozidlo_desticka (vozidlo, desticka, pozice) VALUES (1, 1, 2)")
             cursor.execute("INSERT INTO c_vozidlo_kotouc (vozidlo, kotouc, pozice) VALUES (1, 1, 1)")
         manufacturers = client.get(base + "vozidla/vyrobce/admin/", {
@@ -300,6 +400,11 @@ class CatalogMySQLContracts(TestCase):
         }).json()
         self.assertEqual(manufacturers["count"], 1)
         self.assertIn("aktualizovano", manufacturers["data"][0])
+        record = client.get(detail + "2/")
+        self.assertEqual(record.status_code, 200)
+        self.assertEqual(record["Cache-Control"], "no-store")
+        self.assertEqual((record.json()["kod"], record.json()["nazev"], record.json()["publikovat"]), (2, "Unpublished maker", False))
+        self.assertEqual(client.get(detail + "999/").status_code, 404)
         self.assertNotIn("aktualizovano", client.get(base + "vozidla/vyrobce/").json()["data"][0])
         for category in ("adaptery", "brzdice", "desticky", "kotouce", "hadicky", "pumpy", "prislusenstvi"):
             with self.subTest(category=category):
@@ -464,10 +569,15 @@ class CatalogMySQLContracts(TestCase):
         path = "/api/goldfren/v2/adaptery/update/1"
         invalid = client.put(path, {**payload, "typ_uchyceni": None}, format="json")
         self.assertEqual(invalid.status_code, 500)
+        self.assertFalse(CatalogAuditEvent.objects.filter(resource="adaptery", record_id=1).exists())
         with catalog_cursor() as cursor:
             cursor.execute("SELECT cislo_dilu, aktualizoval FROM d_adapter WHERE kod = 1")
             self.assertEqual(cursor.fetchone(), ("adapter-original", None))
         self.assertEqual(client.put(path, payload, format="json").status_code, 200)
+        audit = CatalogAuditEvent.objects.get(resource="adaptery", record_id=1)
+        self.assertEqual(audit.details["changes"]["cislo_dilu"],
+                         {"before": "adapter-original", "after": payload["cislo_dilu"]})
+        self.assertEqual(audit.details["changes"]["typ_uchyceni"], {"before": None, "after": "Radial"})
         with catalog_cursor() as cursor:
             cursor.execute("SELECT typ_uchyceni FROM d_adapter_attachment WHERE adapter_kod = 1")
             self.assertEqual(cursor.fetchone(), ("Radial",))

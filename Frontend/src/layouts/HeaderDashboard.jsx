@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Menu, PanelLeftClose, PanelLeftOpen, UserRound, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -6,6 +6,7 @@ import { topNavigationConfig } from "./DashboardConfig/topNavigationConfig";
 import { NavigationItem } from "./DashboardConfig/NavigationItem";
 import { bottomNavigationConfig } from "./DashboardConfig/bottomNavigationConfig";
 import { useAuth } from "../services/authContext";
+import { useViewScroll } from "../hooks/UseViewScroll";
 import { cn } from "../utils/cn";
 import { Button } from "../components/ui/shadcn/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "../components/ui/shadcn/dialog";
@@ -19,7 +20,7 @@ function DashboardNavigation({ collapsed = false, onNavigate, branding }) {
   const groups = [
     ["overview", ["dashboard"]],
     ["catalog", ["sortiment-vyrobce", "sortiment", "vehicles"]],
-    ["management", ["users", "import", "statistics"]],
+    ["management", ["users", "audit", "import", "statistics"]],
   ];
 
   return (
@@ -57,6 +58,9 @@ function DashboardNavigation({ collapsed = false, onNavigate, branding }) {
 export default function HeaderDashboard({ children }) {
   const { t } = useTranslation("admin");
   const { userInfo } = useAuth();
+  const viewport = useRef(null);
+  const content = useRef(null);
+  useViewScroll(content, { viewportRef: viewport, scope: `private.${userInfo?.raw.user.id}` });
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem("goldfren.admin.sidebar") === "collapsed"; }
     catch { return false; }
@@ -136,7 +140,9 @@ export default function HeaderDashboard({ children }) {
             <Link to="/admin/account"><UserRound aria-hidden="true" className="text-red-700" /><span className="truncate">{userInfo.displayName}</span></Link>
           </Button>}
         </header>
-        <main className="min-w-0 flex-1 overflow-y-auto">{children}</main>
+        <main ref={viewport} className="min-w-0 flex-1 overflow-y-auto">
+          <div ref={content}>{children}</div>
+        </main>
       </div>
     </div>
   );

@@ -3,6 +3,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useLocation, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { catalogApi, requestJson } from "./apiClient";
+import { UnsavedChangesContext } from "../hooks/UseUnsavedChanges";
+import { clearPrivateViewState } from "../utils/viewState";
 
 const AuthContext = createContext();
 const sessionKeys = ["user_logged_in", "access_token", "session_data", "token_expire"];
@@ -34,6 +37,7 @@ function sessionUser(session) {
     canViewUsers: user.canViewUsers === true,
     canAddUsers: user.canAddUsers === true,
     canChangeUsers: user.canChangeUsers === true,
+    canViewAudit: user.canViewAudit === true,
     access_token: session.access,
     raw: session,
   };
@@ -48,21 +52,27 @@ export function AuthProvider({ children }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useTranslation();
+  const { clear: clearUnsavedChanges, confirm: confirmDiscard } = useContext(UnsavedChangesContext);
 
   const logout = useCallback((reason = "", returnTo) => {
-    const state = { message: reason, returnTo };
-    queryClient.removeQueries({ queryKey: ["catalog", "private"] });
-    sessionKeys.forEach((key) => sessionStorage.removeItem(key));
-    setLogoutState(state);
-    setSession(null);
-    window.dispatchEvent(new Event("userLoginChange"));
-
-    // Redirect user to login page.
-    navigate("/login", {
-      replace: true,
-      state,
-    });
-  }, [navigate, queryClient]);
+    const finish = () => {
+      const state = { message: reason, returnTo };
+      const token = readSession()?.access;
+      if (!reason && token) {
+        requestJson(catalogApi("auth/sign-out/"), { method: "POST", token, keepalive: true }).catch(() => {});
+      }
+      clearUnsavedChanges();
+      clearPrivateViewState();
+      queryClient.removeQueries({ queryKey: ["catalog", "private"] });
+      sessionKeys.forEach((key) => sessionStorage.removeItem(key));
+      setLogoutState(state);
+      setSession(null);
+      window.dispatchEvent(new Event("userLoginChange"));
+      navigate("/login", { replace: true, state });
+    };
+    if (reason) finish();
+    else confirmDiscard(finish);
+  }, [clearUnsavedChanges, confirmDiscard, navigate, queryClient]);
 
   // Keep the dashboard and permission checks in sync with the server.
   const refreshSession = useCallback((token, user) => {

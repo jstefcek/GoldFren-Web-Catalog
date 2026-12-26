@@ -1,5 +1,5 @@
 import { 
-  Home, Package, Users, ImportIcon, Car, PackageSearch, ChartArea, Binoculars, Package2, Motorbike
+  Home, Package, Users, ImportIcon, Car, PackageSearch, ChartArea, Binoculars, Package2, Motorbike, ClipboardList
 } from "lucide-react";
 
 export const topNavigationConfig = [
@@ -56,6 +56,14 @@ export const topNavigationConfig = [
     icon: Users,
     to: "/admin/users",
     permissions: ["canViewUsers", "isActive"],
+    type: "link"
+  },
+  {
+    id: "audit",
+    label: "audit_log",
+    icon: ClipboardList,
+    to: "/admin/audit",
+    permissions: ["canViewAudit", "isActive"],
     type: "link"
   },
   {

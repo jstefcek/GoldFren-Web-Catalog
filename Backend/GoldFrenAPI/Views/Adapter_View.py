@@ -201,18 +201,18 @@ def get_vozidla_for_adapter_view(request):
 @permission_classes([IsAuthenticated, IsInternalUser])
 def update_adapter_view(request, adapter_id):
     """Update an existing adapter as an internal catalog user."""
-    return write_catalog_record(request, update_adapter, "Adapter", product_id=adapter_id)
+    return write_catalog_record(request, update_adapter, "Adapter", "adaptery", product_id=adapter_id)
 
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def create_adapter_view(request):
     """Create a new adapter as an internal catalog user."""
-    return write_catalog_record(request, create_adapter, "Adapter", id_field="adapter_id")
+    return write_catalog_record(request, create_adapter, "Adapter", "adaptery", id_field="adapter_id")
 
 
 @api_view(["PATCH"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def adapter_publication_view(request, adapter_id):
     """Change the publication state of the selected adapter."""
-    return publish_product(request, adapter_publication, "Adapter", adapter_id)
+    return publish_product(request, adapter_publication, "Adapter", "adaptery", adapter_id)

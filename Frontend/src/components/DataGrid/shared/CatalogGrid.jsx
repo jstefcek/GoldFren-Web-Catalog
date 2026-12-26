@@ -18,6 +18,8 @@ import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
 import { useGridUrl, usePublicGrid } from "../../../hooks/UsePublicGrid";
 import { useAdminGrid } from "../../../hooks/UseAdminCatalogQuery";
+import { useRememberedState } from "../../../hooks/UseRememberedState";
+import { useAuth } from "../../../services/authContext";
 import { RequestError, RouteLoading } from "../../../utils/RouteState";
 import { columnsConfig } from "../Column_Config";
 import { TextTruncate } from "../ui/Custom_TextTruncate";
@@ -82,7 +84,7 @@ function CatalogCell({ category, config, row, value, t }) {
       ? `/kotouce/variants/${row.varianta_kod}`
       : `/${category}/${id}`;
     return (
-      <Link to={detailUrl} className="whitespace-nowrap rounded-sm font-semibold text-red-700 underline-offset-4 hover:text-red-900 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600">
+      <Link to={detailUrl} state={{ catalogReturn: true }} className="whitespace-nowrap rounded-sm font-semibold text-red-700 underline-offset-4 hover:text-red-900 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600">
         {value ?? `${category}/${id}`}
       </Link>
     );
@@ -123,7 +125,8 @@ function catalogColumns(config, category, t, selectable, renderCell) {
 
 export default function CatalogGridRoute(props) {
   const { pathname } = useLocation();
-  return <CatalogGrid key={`${pathname}:${props.catalogPath || props.category}:${props.apiCategory || ""}`} {...props} />;
+  const listing = props.catalogPath || props.admin?.path || props.category;
+  return <CatalogGrid key={`${pathname}:${listing}:${props.apiCategory || ""}:${JSON.stringify(props.admin?.params ?? {})}`} {...props} />;
 }
 
 function CatalogGrid({
@@ -131,10 +134,13 @@ function CatalogGrid({
   admin, columns: configuredColumns, revision, label, defaultPageSize = 10, selectable = true, renderCell, exportCategory,
 }) {
   const { t } = useTranslation();
+  const { pathname } = useLocation();
+  const { userInfo } = useAuth();
   const url = useGridUrl(Boolean(catalogPath), defaultPageSize);
-  const [localFilters, setLocalFilters] = useState(emptyFilters);
-  const [localOrdering, setLocalOrdering] = useState("");
-  const [localPagination, setLocalPagination] = useState({ pageSize: defaultPageSize, pageIndex: 0 });
+  const gridKey = admin && userInfo ? `private.${userInfo.raw.user.id}.grid.${pathname}.${admin.path}.${JSON.stringify(admin.params ?? {})}` : null;
+  const [localFilters, setLocalFilters] = useRememberedState(gridKey && gridKey + ".filters", emptyFilters);
+  const [localOrdering, setLocalOrdering] = useRememberedState(gridKey && gridKey + ".sort", "");
+  const [localPagination, setLocalPagination] = useRememberedState(gridKey && gridKey + ".page", { pageSize: defaultPageSize, pageIndex: 0 });
   const [selection, setSelection] = useState({ filters: "", rows: new Map() });
 
   const config = configuredColumns || columnsConfig[apiCategory] || columnsConfig[category] || emptyRows;

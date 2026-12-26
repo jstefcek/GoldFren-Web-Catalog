@@ -1,13 +1,17 @@
 import os
+from contextlib import nullcontext
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from xml.etree import ElementTree
 
 from django.conf import settings
+from django.db import transaction
 from PIL import Image, ImageOps
 
 from Components.MySQL import catalog_cursor
 from GoldFrenAPI.Repositories.vehicles import PRODUCT_RELATIONS
+from GoldFrenAPI.Services.catalog_audit import catalog_snapshot, record_catalog_event
+from goldfren.database import CATALOG_DB
 
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -71,7 +75,7 @@ def write_raster(upload, output, image_format):
         image.save(output, format=image_format, optimize=True)
 
 
-def save_image_file(sortiment, upload, file_type, component_id):
+def save_image_file(sortiment, upload, file_type, component_id, *, editor_id=None):
     """Validate the catalog component and save its media to a predictable path."""
     product = PRODUCT_RELATIONS.get(sortiment)
     if product is None or file_type not in {"image", "vector"}:
@@ -112,7 +116,15 @@ def save_image_file(sortiment, upload, file_type, component_id):
             else:
                 write_raster(upload, output, IMAGE_FORMATS[extension])
         temporary_path.chmod(0o644)
-        os.replace(temporary_path, directory / name)
+        audit_transaction = transaction.atomic(using=CATALOG_DB) if editor_id is not None else nullcontext()
+        with audit_transaction:
+            if editor_id is not None:
+                record = catalog_snapshot(sortiment, component_id, lock=True)
+                if not record:
+                    raise InvalidUpload("Component does not exist.")
+                record_catalog_event(editor_id, "media_uploaded", sortiment, component_id, record,
+                                     {"media_type": file_type, "filename": name})
+            os.replace(temporary_path, directory / name)
     finally:
         if temporary_path is not None:
             temporary_path.unlink(missing_ok=True)

@@ -1,6 +1,8 @@
 import os
 from datetime import datetime, timedelta, timezone
+from ipaddress import ip_address
 
+from django.conf import settings
 from django.contrib.auth.models import Group, User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -12,10 +14,25 @@ from rest_framework_simplejwt.serializers import TokenObtainSerializer
 from rest_framework_simplejwt.tokens import AccessToken
 
 from Accounts.models import AccountSignIn
-from GoldFrenAPI.Authentication.Auth_Permissions import has_catalog_access
+from GoldFrenAPI.Authentication.Auth_Permissions import can_view_user_audit, has_catalog_access
+from GoldFrenAPI.Services.audit import record_account_event
 from goldfren.database import CORE_DB
 
 RECENT_SIGN_INS = 5
+
+
+def sign_in_ip(request):
+    """Read a single IPv4 or IPv6 address from the configured request source."""
+    if request is None:
+        return None
+    header = "HTTP_X_REAL_IP" if settings.GOLDFREN_TRUST_NGINX_IP else "REMOTE_ADDR"
+    value = request.META.get(header, "").strip()
+    if not value or "%" in value:
+        return None
+    try:
+        return str(ip_address(value))
+    except ValueError:
+        return None
 
 
 def dashboard_user(user):
@@ -33,6 +50,7 @@ def dashboard_user(user):
         "canViewUsers": user.has_perm("Accounts.view_catalog_accounts"),
         "canAddUsers": user.has_perm("Accounts.add_catalog_accounts"),
         "canChangeUsers": user.has_perm("Accounts.change_catalog_accounts"),
+        "canViewAudit": can_view_user_audit(user),
     }
 
 
@@ -70,26 +88,31 @@ class GroupBasedAccessTokenSerializer(TokenObtainSerializer):
             "lifetime_seconds": lifetime,
             "expire_date": datetime.fromtimestamp(token["exp"], tz=timezone.utc),
         }
+        client_ip = None
         if group == "Internal":
             response["user"] = dashboard_user(user)
-            self.record_sign_in(user)
-        else:
-            user.last_login = django_timezone.now()
-            user.save(update_fields=["last_login"])
+            client_ip = sign_in_ip(self.context.get("request"))
+        self.record_sign_in(user, group, client_ip)
         return response
 
     @staticmethod
-    def record_sign_in(user):
-        """Update the login timestamp and bound the history under the same account lock."""
+    def record_sign_in(user, group, client_ip):
+        """Record authenticated sign-ins alongside the saved login timestamp."""
         with transaction.atomic(using=CORE_DB):
             account = User.objects.select_for_update().filter(pk=user.pk).first()
-            if not has_catalog_access(account) or account.password != user.password:
+            allowed = account and account.is_active and (
+                has_catalog_access(account) if group == "Internal" else account.groups.filter(name="External").exists()
+            )
+            if not allowed or account.password != user.password:
                 raise AuthenticationFailed("No active account found with the given credentials")
             account.last_login = django_timezone.now()
             account.save(update_fields=["last_login"])
+            record_account_event(account.pk, "signed_in", occurred_at=account.last_login)
+            if group != "Internal":
+                return
 
             history = AccountSignIn.objects.filter(user=account)
-            history.create(user=account, signed_in_at=account.last_login)
+            history.create(user=account, signed_in_at=account.last_login, ip_address=client_ip)
             oldest = list(history.values_list("pk", flat=True)[RECENT_SIGN_INS:])
             if oldest:
                 history.filter(pk__in=oldest).delete()
@@ -135,6 +158,7 @@ class RegisterUserSerializer(serializers.ModelSerializer):
                     raise PermissionDenied("Only superusers can create accounts in a privileged group.")
                 user = User.objects.create_user(**validated_data)
                 user.groups.add(group)
+                record_account_event(self.context["request"].user.pk, "account_created", target=user)
         except IntegrityError as error:
             raise serializers.ValidationError({"username": "This username is already in use."}) from error
         return user
@@ -215,6 +239,9 @@ class UpdateUserSerializer(serializers.ModelSerializer):
         if data.get("is_staff", self.instance.is_staff) != self.instance.is_staff:
             if not actor.is_superuser or actor.pk == self.instance.pk:
                 raise PermissionDenied("Only a superuser can change another user's staff status.")
-        if data.get("is_active") is False and actor.pk == self.instance.pk:
-            raise serializers.ValidationError({"is_valid": "You cannot deactivate your own account."})
+        if data.get("is_active") is False:
+            if actor.pk == self.instance.pk:
+                raise serializers.ValidationError({"is_valid": "You cannot deactivate your own account."})
+            if self.instance.is_active and not actor.is_superuser:
+                raise PermissionDenied("Only superusers can deactivate accounts.")
         return data

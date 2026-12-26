@@ -188,18 +188,18 @@ def get_vozidla_for_prislusenstvi_view(request):
 @permission_classes([IsAuthenticated, IsInternalUser])
 def update_prislusenstvi_view(request, prislusenstvi_id):
     """Update an existing prislusenstvi as an internal catalog user."""
-    return write_catalog_record(request, update_prislusenstvi, "Prislusenstvi", product_id=prislusenstvi_id)
+    return write_catalog_record(request, update_prislusenstvi, "Prislusenstvi", "prislusenstvi", product_id=prislusenstvi_id)
 
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def create_prislusenstvi_view(request):
     """Create a new prislusenstvi as an internal catalog user."""
-    return write_catalog_record(request, create_prislusenstvi, "Prislusenstvi", id_field="prislusenstvi_id")
+    return write_catalog_record(request, create_prislusenstvi, "Prislusenstvi", "prislusenstvi", id_field="prislusenstvi_id")
 
 
 @api_view(["PATCH"])
 @permission_classes([IsAuthenticated, IsInternalUser])
 def prislusenstvi_publication_view(request, prislusenstvi_id):
     """Change the publication state of the selected prislusenstvi."""
-    return publish_product(request, prislusenstvi_publication, "Prislusenstvi", prislusenstvi_id)
+    return publish_product(request, prislusenstvi_publication, "Prislusenstvi", "prislusenstvi", prislusenstvi_id)

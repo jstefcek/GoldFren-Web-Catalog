@@ -174,6 +174,7 @@ class UserPageSerializer(GridPageSerializer):
     )
     group = serializers.CharField(max_length=150, required=False)
     is_active = serializers.BooleanField(required=False)
+    include_self = serializers.BooleanField(default=False)
 
 
 class ExportSelectionSerializer(serializers.Serializer):

@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { SelectValueConfig } from "../../config/ColumnConfigs/EditDialog_Config";
 import FieldRenderer from "../DialogField_Components/Field_Renderer";
 import { useVehicleManufacturers } from "../../hooks/UseAdminCatalogQuery";
+import { useUnsavedChanges } from "../../hooks/UseUnsavedChanges";
 import { uploadImage } from "../../hooks/UploadImage_APIHook";
 import { useAuth } from "../../services/authContext";
 import { requestJson } from "../../services/apiClient";
@@ -61,35 +62,35 @@ export default function CatalogRecordDialog({
   mode, config, title, description, rowData, category, token, transform, onClose, onSuccess, loadingError, onRetry,
 }) {
   const { t } = useTranslation(["admin", "translation"]);
-  const [saving, setSaving] = useState(false);
   const creating = mode === "add";
-  const ready = creating || rowData;
   const dialogTitle = title || t(messages + (creating ? "add_title" : "edit_title"));
   const subtitle = description || t(messages + (creating ? "add_description" : "edit_description"));
+  const chrome = {
+    title: dialogTitle, description: subtitle, icon: creating ? Plus : Pencil, structured: true,
+    className: category === "vozidlo_sortiment" ? "max-w-6xl" : "max-w-3xl",
+  };
+  if (creating || rowData) {
+    return <CatalogRecordForm {...{ mode, config, rowData, category, token, transform, onClose, onSuccess, chrome }} />;
+  }
 
   return (
-    <RecordDialog
-      title={dialogTitle}
-      description={subtitle}
-      icon={creating ? Plus : Pencil}
-      onClose={onClose}
-      saving={saving}
-      structured
-      className={category === "vozidlo_sortiment" ? "max-w-6xl" : "max-w-3xl"}
-    >
-      {ready ? (
-        <CatalogRecordForm
-          mode={mode} config={config} rowData={rowData} category={category} token={token} transform={transform}
-          onClose={onClose} onSuccess={onSuccess} saving={saving} setSaving={setSaving}
-        />
-      ) : <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+    <RecordDialog {...chrome} onClose={onClose}>
+      <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
         {loadingError ? <RequestError message={t("error.loading_failed")} retryLabel={t("error.retry")} onRetry={onRetry} /> : <RouteLoading />}
-      </div>}
+      </div>
     </RecordDialog>
   );
 }
 
-function CatalogRecordForm({ mode, config, rowData, category, token, transform, onClose, onSuccess, saving, setSaving }) {
+function fieldChanged(column, previous, current) {
+  if (column.editable === false || column.type === "label") return false;
+  if (column.type === "setup_board") return Boolean(current?.changes?.length);
+  if (column.type === "button" || column.type === "checkbox") return Boolean(previous) !== Boolean(current);
+  if (isFileObject(previous) || isFileObject(current)) return previous !== current;
+  return String(previous ?? "") !== String(current ?? "");
+}
+
+function CatalogRecordForm({ mode, config, rowData, category, token, transform, onClose, onSuccess, chrome }) {
   const { t } = useTranslation(["admin", "translation"]);
   const queryClient = useQueryClient();
   const { logout } = useAuth();
@@ -98,7 +99,9 @@ function CatalogRecordForm({ mode, config, rowData, category, token, transform, 
   const formId = useId();
   const creating = mode === "add";
   const isProduct = productLinks.some(({ label }) => label === category);
-  const [values, setValues] = useState(() => initialValues(config.fields, category, rowData));
+  const [initial] = useState(() => initialValues(config.fields, category, rowData));
+  const [values, setValues] = useState(initial);
+  const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState({});
   const [failure, setFailure] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -113,6 +116,8 @@ function CatalogRecordForm({ mode, config, rowData, category, token, transform, 
   const visible = config.fields.filter((field) => field.show !== false && field.type !== "invisible");
   if (isProduct) visible.push(newProductField);
   const isLocked = confirming || saving || created !== null;
+  const guard = useUnsavedChanges(visible.some((field) => fieldChanged(field, initial[field.key], values[field.key])));
+  const close = () => guard.close(onClose);
 
   const change = (key, value) => {
     setValues((previous) => {
@@ -181,6 +186,7 @@ function CatalogRecordForm({ mode, config, rowData, category, token, transform, 
       }
       if (newRecordId) await upload(newRecordId);
       refreshLists();
+      guard.release();
       onSuccess();
     } catch (error) {
       if (error.status === 401) {
@@ -226,47 +232,49 @@ function CatalogRecordForm({ mode, config, rowData, category, token, transform, 
   const primary = t(messages + (saving ? "saving" : created ? "retry_media" : confirming ? "confirm" : creating ? "create" : "save"));
 
   return (
-    <form onSubmit={submit} noValidate aria-busy={saving || undefined} className="flex min-h-0 flex-1 flex-col" id={formId}>
-      <div ref={scrollArea} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-gray-50 px-4 py-4 sm:px-6 sm:py-5">
-        {sections.map(({ key, icon: Icon }) => {
-          const fields = visible.filter((column) => getSection(column) === key);
-          if (!fields.length) return null;
-          return (
-            <section key={key} aria-labelledby={assignmentBoard ? undefined : `${formId}-${key}`} className="rounded-xl border border-gray-200 bg-white shadow-sm">
-              {!assignmentBoard && (
-                <h3 id={`${formId}-${key}`} className="flex items-center gap-2 border-b border-gray-100 px-4 py-3 text-sm font-semibold text-gray-950">
-                  <Icon aria-hidden="true" className="size-4 text-red-700" />{t(messages + key)}
-                </h3>
-              )}
-              <div className="grid gap-4 p-4 sm:grid-cols-2">
-                {fields.map((column) => (
-                  <div key={column.key} data-record-field={column.key} className={assignmentBoard || column.type === "label" || wideFields.has(column.key) || fields.length === 1 ? "min-w-0 sm:col-span-2" : "min-w-0"}>
-                    <FieldRenderer
-                      col={column} value={column.key === "nazev_modelu" ? model : values[column.key]} t={t}
-                      isDisabled={(field) => field.editable === false || isLocked}
-                      onChange={change} onBlur={blur} error={errors[column.key]}
-                      vyrobceOptions={manufacturerOptions} filteredSubkategorie={subcategories} rowData={rowData}
-                    />
-                  </div>
-                ))}
-              </div>
-            </section>
-          );
-        })}
-      </div>
-      <footer className="shrink-0 space-y-3 border-t border-gray-200 bg-white px-4 py-3 sm:px-6 sm:py-4">
-        {failure && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{failure}</p>}
-        {confirming && !saving && !created && <p role="status" className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">{t(messages + (creating ? "confirm_create" : "confirm_save"))}</p>}
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" disabled={saving} onClick={confirming && created === null ? () => setConfirming(false) : onClose}>
-            {t(messages + (confirming && created === null ? "back" : "close"))}
-          </Button>
-          <Button type="submit" disabled={saving || created === false}>
-            {saving ? <LoaderCircle aria-hidden="true" className="motion-safe:animate-spin" /> : confirming || !creating ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}
-            {primary}
-          </Button>
+    <RecordDialog {...chrome} onClose={close} saving={saving}>
+      <form onSubmit={submit} noValidate aria-busy={saving || undefined} className="flex min-h-0 flex-1 flex-col" id={formId}>
+        <div ref={scrollArea} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-gray-50 px-4 py-4 sm:px-6 sm:py-5">
+          {sections.map(({ key, icon: Icon }) => {
+            const fields = visible.filter((column) => getSection(column) === key);
+            if (!fields.length) return null;
+            return (
+              <section key={key} aria-labelledby={assignmentBoard ? undefined : `${formId}-${key}`} className="rounded-xl border border-gray-200 bg-white shadow-sm">
+                {!assignmentBoard && (
+                  <h3 id={`${formId}-${key}`} className="flex items-center gap-2 border-b border-gray-100 px-4 py-3 text-sm font-semibold text-gray-950">
+                    <Icon aria-hidden="true" className="size-4 text-red-700" />{t(messages + key)}
+                  </h3>
+                )}
+                <div className="grid gap-4 p-4 sm:grid-cols-2">
+                  {fields.map((column) => (
+                    <div key={column.key} data-record-field={column.key} className={assignmentBoard || column.type === "label" || wideFields.has(column.key) || fields.length === 1 ? "min-w-0 sm:col-span-2" : "min-w-0"}>
+                      <FieldRenderer
+                        col={column} value={column.key === "nazev_modelu" ? model : values[column.key]} t={t}
+                        isDisabled={(field) => field.editable === false || isLocked}
+                        onChange={change} onBlur={blur} error={errors[column.key]}
+                        vyrobceOptions={manufacturerOptions} filteredSubkategorie={subcategories} rowData={rowData}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </section>
+            );
+          })}
         </div>
-      </footer>
-    </form>
+        <footer className="shrink-0 space-y-3 border-t border-gray-200 bg-white px-4 py-3 sm:px-6 sm:py-4">
+          {failure && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{failure}</p>}
+          {confirming && !saving && !created && <p role="status" className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">{t(messages + (creating ? "confirm_create" : "confirm_save"))}</p>}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" disabled={saving} onClick={confirming && created === null ? () => setConfirming(false) : close}>
+              {t(messages + (confirming && created === null ? "back" : "close"))}
+            </Button>
+            <Button type="submit" disabled={saving || created === false}>
+              {saving ? <LoaderCircle aria-hidden="true" className="motion-safe:animate-spin" /> : confirming || !creating ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}
+              {primary}
+            </Button>
+          </div>
+        </footer>
+      </form>
+    </RecordDialog>
   );
 }
