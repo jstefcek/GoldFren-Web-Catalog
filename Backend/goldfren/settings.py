@@ -171,7 +171,7 @@ SIMPLE_JWT = {
 }
 
 # Database
-DATABASES = databases(debug=DEBUG)
+DATABASES = databases()
 DATABASE_ROUTERS = ["goldfren.database.DatabaseRouter"]
 
 # Password validation
@@ -265,3 +265,13 @@ LOGGING = {
         "level": "INFO",
     },
 }
+
+if log_file := os.getenv("GOLDFREN_LOG_FILE"):
+    LOGGING["handlers"]["file"] = {
+        "class": "logging.handlers.WatchedFileHandler",
+        "filename": log_file,
+        "encoding": "utf-8",
+        "formatter": "verbose",
+    }
+    LOGGING["loggers"]["django"]["handlers"].append("file")
+    LOGGING["root"]["handlers"].append("file")

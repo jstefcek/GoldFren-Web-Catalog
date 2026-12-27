@@ -167,6 +167,7 @@
       "pending": "Hromadný import je v plánu."
     },
     "record_editor": {
+      "news_help": "Po zveřejnění se díl zobrazí na stránce Novinky. Naposledy označené díly jsou nahoře. Zrušením označení díl z Novinek odeberete.",
       "mark_as_new": "Označit jako novinku",
       "add_title": "Přidat záznam",
       "edit_title": "Upravit záznam",

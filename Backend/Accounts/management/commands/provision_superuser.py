@@ -12,7 +12,7 @@ from django.db.models import Max
 from Accounts.models import LegacyIdentity
 from Catalog.schema import historical_ids
 from Catalog.snapshots import next_id
-from goldfren.database import CORE_DB, database_lock
+from goldfren.database import CATALOG_DB, CORE_DB, database_lock
 
 
 class Command(BaseCommand):
@@ -36,8 +36,14 @@ class Command(BaseCommand):
                 raise CommandError("That username already belongs to an account with different access.")
 
             resolved = set(LegacyIdentity.objects.values_list("user_id", flat=True))
-            unresolved = set(historical_ids()) - resolved
-            if unresolved:
+            with connections[CATALOG_DB].cursor() as cursor:
+                cursor.execute("SELECT source FROM catalog_import WHERE id = 1 AND completed = TRUE")
+                repository_install = cursor.fetchone() == ("repository",)
+            # Repository rows retain their historical editor IDs. Start human
+            # accounts above that range even when no legacy users were imported.
+            catalog_ids = set(historical_ids())
+            unresolved = catalog_ids - resolved
+            if unresolved and not repository_install:
                 raise CommandError(f"Resolve catalog ownership before creating a superuser: {sorted(unresolved)}")
 
             password_path = options["password_file"]
@@ -52,7 +58,7 @@ class Command(BaseCommand):
                 next_user_id = next_id(cursor, "auth_user")
             reserved = LegacyIdentity.objects.aggregate(Max("legacy_id"))["legacy_id__max"] or 0
             user = users(
-                pk=max(next_user_id, reserved + 1), username=options["username"],
+                pk=max(next_user_id, reserved + 1, max(catalog_ids, default=0) + 1), username=options["username"],
                 email=options["email"], is_staff=True, is_superuser=True,
             )
             try:

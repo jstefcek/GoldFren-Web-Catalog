@@ -13,6 +13,7 @@ x-backend-image: &backend-image
     dockerfile: Docker/backend/DockerFile.prod
 
 x-backend-environment: &backend-environment
+  GOLDFREN_LOG_FILE: /goldfren/logs/django.log
   EXTERNAL_TOKEN_LIFETIME: ${EXTERNAL_TOKEN_LIFETIME:-1800}
   INTERNAL_TOKEN_LIFETIME: ${INTERNAL_TOKEN_LIFETIME:-10800}
   DJANGO_CACHE_LOCATION: ${DJANGO_CACHE_LOCATION:-/tmp/django_cache}
@@ -47,8 +48,7 @@ services:
     volumes:
       - mysql_v2_data:/var/lib/mysql
     networks:
-      database:
-        aliases: [mysql-primary]
+      - database
 
   # MySQL and media backup service
   goldfren_backup:
@@ -59,28 +59,10 @@ services:
       - mysql_data
     volumes:
       - ./Docker/mysql/backup.sh:/usr/local/bin/goldfren-backup:ro
-      - goldfren_media:/media:ro
+      - ${GOLDFREN_MEDIA_DIR:-./Backend/GoldFren_Media}:/media:ro
+      - ${GOLDFREN_BACKUP_DIR:-./backups}:/backup
     networks:
       - database
-    depends_on:
-      goldfren_mysql:
-        condition: service_healthy
-
-  # Optional MySQL Router service
-  goldfren_router:
-    profiles: [router]
-    image: container-registry.oracle.com/mysql/community-router:26.10.0@sha256:3de30bd493403d2cc87f0a1070686911ded03e473161c4c235bddfe03dfc0d3b
-    platform: linux/amd64
-    entrypoint: ["mysqlrouter", "-c", "/etc/mysqlrouter/goldfren.conf"]
-    restart: unless-stopped
-    secrets:
-      - router_cert
-      - router_key
-    volumes:
-      - ./Docker/router/mysqlrouter.conf:/etc/mysqlrouter/goldfren.conf:ro
-    networks:
-      database:
-        aliases: [mysql-router]
     depends_on:
       goldfren_mysql:
         condition: service_healthy
@@ -90,6 +72,8 @@ services:
     environment:
       <<: *backend-environment
       GOLDFREN_MIGRATION: "1"
+    volumes:
+      - ${GOLDFREN_LOG_DIR:-./logs}:/goldfren/logs
     command: ["python", "manage.py", "migrate_databases"]
     secrets:
       - django_key
@@ -110,9 +94,6 @@ services:
       GOLDFREN_MIGRATION: "0"
       GOLDFREN_DEBUG: "False"
       GOLDFREN_TRUST_NGINX_IP: "1"
-      GOLDFREN_DB_CONN_MAX_AGE: "${GOLDFREN_DB_CONN_MAX_AGE:-60}"
-      GOLDFREN_DB_ROUTE_HOST: "${GOLDFREN_DB_ROUTE_HOST:-goldfren_mysql}"
-      GOLDFREN_DB_ROUTE_PORT: "${GOLDFREN_DB_ROUTE_PORT:-3306}"
       GOLDFREN_DB_SSL_CA: ${GOLDFREN_DB_SSL_CA:-}
     command:
       - sh
@@ -124,7 +105,8 @@ services:
       - django_key
       - mysql_data
     volumes:
-      - goldfren_media:/goldfren/GoldFren_Media
+      - ${GOLDFREN_MEDIA_DIR:-./Backend/GoldFren_Media}:/goldfren/GoldFren_Media
+      - ${GOLDFREN_LOG_DIR:-./logs}:/goldfren/logs
       - ./Backend/Keys:/goldfren/Keys:ro
       - django_cache:/tmp/django_cache
     depends_on:
@@ -168,7 +150,7 @@ services:
     volumes:
       - ./nginx/certbot/conf:/etc/letsencrypt:ro
       - ./nginx/certbot/www:/var/www/certbot:ro
-      - goldfren_media:/GoldFren_Media:ro
+      - ${GOLDFREN_MEDIA_DIR:-./Backend/GoldFren_Media}:/GoldFren_Media:ro
     depends_on:
       backend:
         condition: service_healthy
@@ -181,26 +163,20 @@ services:
       retries: 5
       start_period: 30s
 
-  # Certbot renews certificates and notifies the host after successful renewal.
+  # Certbot obtains the first certificate through Nginx and renews it in place.
   certbot:
     image: certbot/certbot:v5.12.1
     restart: unless-stopped
     volumes:
       - ./nginx/certbot/conf:/etc/letsencrypt
       - ./nginx/certbot/www:/var/www/certbot
-      - ./nginx/certbot/reload:/var/lib/goldfren-certbot
-      - ./Docker/certbot/mark-renewal.sh:/usr/local/libexec/goldfren-mark-renewal:ro
-    entrypoint: /bin/sh
-    command:
-      - -c
-      - |
-        trap 'exit 0' TERM INT
-        while :; do
-          certbot renew --webroot -w /var/www/certbot --quiet \
-            --deploy-hook '/bin/sh /usr/local/libexec/goldfren-mark-renewal'
-          sleep 12h &
-          wait "$$!"
-        done
+      - ./Docker/certbot/serve.sh:/usr/local/bin/catalog-certbot:ro
+    environment:
+      GOLDFREN_ACME_EMAIL: ${GOLDFREN_ACME_EMAIL:-}
+    entrypoint: ["/bin/sh", "/usr/local/bin/catalog-certbot"]
+    depends_on:
+      nginx:
+        condition: service_started
     networks:
       - mynetwork
 
@@ -212,7 +188,6 @@ networks:
 
 volumes:
   mysql_v2_data:
-  goldfren_media:
   django_cache:
 
 secrets:
@@ -224,7 +199,3 @@ secrets:
     environment: GOLDFREN_MYSQL_DATA_PASSWORD
   django_key:
     environment: GOLDFREN_DJANGO_SECRET_KEY
-  router_cert:
-    file: ${GOLDFREN_ROUTER_TLS_DIR:-.secrets/prod}/router-cert.pem
-  router_key:
-    file: ${GOLDFREN_ROUTER_TLS_DIR:-.secrets/prod}/router-key.pem

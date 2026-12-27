@@ -14,8 +14,7 @@
   "clear_search": "Suchfilter zurücksetzen",
   "home": "Startseite",
   "news": {
-    "category": "Kategorie",
-    "all_categories": "Alle Kategorien",
+    "description": "Entdecken Sie neue Teile im GOLDfren-Sortiment. In der Detailansicht finden Sie technische Daten und passende Fahrzeuge.",
     "title": "Neuheiten",
     "empty_title": "Noch keine neuen Produkte",
     "empty_description": "Hier erscheinen veröffentlichte Produkte, die als neu markiert sind.",

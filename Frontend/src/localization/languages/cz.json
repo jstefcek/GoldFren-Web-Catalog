@@ -14,8 +14,7 @@
   "clear_search": "Vyresetovat filtrování dat",
   "home": "Domů",
   "news": {
-    "category": "Kategorie",
-    "all_categories": "Všechny kategorie",
+    "description": "Prohlédněte si nové díly v sortimentu GOLDfren. U každého dílu najdete jeho specifikace a přehled vozidel, pro která je určen.",
     "title": "Novinky",
     "empty_title": "Zatím žádné novinky",
     "empty_description": "Zveřejněné produkty označené jako novinka se zobrazí zde.",

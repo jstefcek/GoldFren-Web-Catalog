@@ -108,25 +108,27 @@ class FrontDiscRepairTests(SimpleTestCase):
 
 
 class RuntimeAccountTests(SimpleTestCase):
-    @patch.dict("os.environ", {"GOLDFREN_MIGRATION": "0", "GOLDFREN_DB_ROUTE_HOST": "mysql-router"})
+    @patch.dict("os.environ", {"GOLDFREN_MIGRATION": "0", "GOLDFREN_MYSQL_HOST": "runtime-mysql"})
     def test_both_runtime_aliases_use_the_data_account(self):
         from goldfren.database import databases
 
-        configured = databases(debug=False)
+        configured = databases()
         self.assertEqual(configured["default"]["NAME"], "goldfren_core")
         self.assertEqual(configured["catalog"]["NAME"], "goldfren_data")
         for database in configured.values():
             self.assertEqual(database["USER"], "goldfren_data")
-            self.assertEqual(database["HOST"], "mysql-router")
+            self.assertEqual(database["HOST"], "runtime-mysql")
+            self.assertEqual(database["ENGINE"], "dj_db_conn_pool.backends.mysql")
+            self.assertEqual(database["CONN_MAX_AGE"], 0)
 
     @patch.dict("os.environ", {
         "GOLDFREN_MIGRATION": "1",
         "GOLDFREN_MYSQL_HOST": "goldfren_mysql",
-        "GOLDFREN_DB_ROUTE_HOST": "mysql-router",
     })
     def test_migrations_use_the_migration_account_and_direct_route(self):
         from goldfren.database import databases
 
-        for database in databases(debug=False).values():
+        for database in databases().values():
             self.assertEqual(database["USER"], "goldfren_migration")
             self.assertEqual(database["HOST"], "goldfren_mysql")
+            self.assertEqual(database["ENGINE"], "django.db.backends.mysql")

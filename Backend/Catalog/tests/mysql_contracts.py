@@ -14,6 +14,7 @@ from rest_framework_simplejwt.tokens import AccessToken
 
 from Accounts.models import AccountAuditEvent
 from Catalog.models import CatalogAuditEvent
+from Catalog.schema import TABLES
 from Components.MySQL import catalog_cursor
 from GoldFrenAPI.Services.Vozidla_Service import update_vozidlo_sortiment
 from GoldFrenAPI.Services.catalog_cache import vehicle_assignments_cache_key
@@ -30,6 +31,12 @@ class CatalogMySQLContracts(TestCase):
     def setUpTestData(cls):
         """Create a vehicle, pad assignments and disc variants in the test catalog."""
         with catalog_cursor() as cursor:
+            # These contracts use a small fixture with stable IDs. The test
+            # database first runs the real seed migration on an empty schema.
+            cursor.execute("SELECT completed FROM catalog_import WHERE source = 'repository'")
+            assert cursor.fetchone() == (1,)
+            for table in reversed(TABLES):
+                cursor.execute(f"DELETE FROM `{table}`")
             cursor.execute("INSERT INTO c_kategorie (kod, nazev) VALUES (1, 'Motocykl')")
             cursor.execute("INSERT INTO c_subkategorie (kod, kategorie) VALUES (1, 1)")
             cursor.execute("INSERT INTO d_vyrobce (kod, kategorie, nazev, publikovat) VALUES (1, 1, 'Test', 1)")
@@ -582,6 +589,24 @@ class CatalogMySQLContracts(TestCase):
             cursor.execute("SELECT typ_uchyceni FROM d_adapter_attachment WHERE adapter_kod = 1")
             self.assertEqual(cursor.fetchone(), ("Radial",))
 
+    def test_news_orders_by_last_marked_date_across_categories(self):
+        with catalog_cursor() as cursor:
+            cursor.execute("UPDATE d_adapter SET publikovat = 1, is_new = 1 WHERE kod = 1")
+            cursor.execute("UPDATE d_kotouce SET is_new = 1 WHERE kod = 1")
+        now = timezone.now()
+        def event(category, hours, changes):
+            CatalogAuditEvent.objects.create(
+                resource=category, record_id=1, actor_id=1, occurred_at=now + timedelta(hours=hours),
+                action="updated", details={"changes": changes},
+            )
+        event("adaptery", -2, {"is_new": {"after": 1}})
+        event("kotouce", -1, {"is_new": {"after": True}})
+        event("adaptery", 0, {"poznamka": {"after": "ordinary edit"}})
+        news = "/api/goldfren/v2/novinky/"
+        self.assertEqual([r["category"] for r in self.client.get(news).json()["data"]], ["kotouce", "adaptery"])
+        event("adaptery", 1, {"is_new": {"before": 0, "after": 1}})
+        self.assertEqual(self.client.get(news, {"page_size": 1}).json()["data"][0]["category"], "adaptery")
+
     def test_versioned_product_writes_audit_publication_and_control_news(self):
         """Create, publish, and unmark a new product in every category."""
         with catalog_cursor() as cursor:
@@ -635,6 +660,16 @@ class CatalogMySQLContracts(TestCase):
                 edit_payload["publikovat"] = True
                 saved = client.put(update, edit_payload, format="json")
                 self.assertEqual(saved.status_code, 200, saved.content)
+                self.assertEqual(public.get(news, filters).json()["count"], 1)
+
+                flag = f"{base}admin/{record_id}/news/"
+                self.assertIn(public.patch(flag, {"is_new": False}, format="json").status_code, (401, 403))
+                self.assertEqual(client.patch(flag, {}, format="json").status_code, 400)
+                saved = client.patch(flag, {"is_new": False}, format="json")
+                self.assertEqual(saved.status_code, 200, saved.content)
+                self.assertIs(saved.json()["is_new"], False)
+                self.assertEqual(public.get(news, filters).json()["count"], 0)
+                self.assertEqual(client.patch(flag, {"is_new": True}, format="json").status_code, 200)
                 self.assertEqual(public.get(news, filters).json()["count"], 1)
 
                 saved = client.put(update, {**edit_payload, "is_new": False}, format="json")

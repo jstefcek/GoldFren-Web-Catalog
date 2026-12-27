@@ -8,6 +8,7 @@ x-backend-image: &backend-image
     dockerfile: Docker/backend/DockerFile.dev
 
 x-backend-environment: &backend-environment
+  GOLDFREN_LOG_FILE: /goldfren/logs/django.log
   EXTERNAL_TOKEN_LIFETIME: ${EXTERNAL_TOKEN_LIFETIME:-1800}
   INTERNAL_TOKEN_LIFETIME: ${INTERNAL_TOKEN_LIFETIME:-10800}
   DJANGO_CACHE_LOCATION: ${DJANGO_CACHE_LOCATION:-/tmp/django_cache}
@@ -40,8 +41,7 @@ services:
     volumes:
       - mysql_v2_data:/var/lib/mysql
     networks:
-      database:
-        aliases: [mysql-primary]
+      - database
 
   # MySQL and media backup service
   goldfren_backup:
@@ -52,28 +52,10 @@ services:
       GOLDFREN_MYSQL_DATA_PASSWORD: *local-data-password
     volumes:
       - ./Docker/mysql/backup.sh:/usr/local/bin/goldfren-backup:ro
-      - ./Backend/GoldFren_Media:/media:ro
+      - ${GOLDFREN_MEDIA_DIR:-./Backend/GoldFren_Media}:/media:ro
+      - ${GOLDFREN_BACKUP_DIR:-./backups}:/backup
     networks:
       - database
-    depends_on:
-      goldfren_mysql:
-        condition: service_healthy
-
-  # Optional MySQL Router service
-  goldfren_router:
-    profiles: [router]
-    image: container-registry.oracle.com/mysql/community-router:26.10.0@sha256:3de30bd493403d2cc87f0a1070686911ded03e473161c4c235bddfe03dfc0d3b
-    platform: linux/amd64
-    entrypoint: ["mysqlrouter", "-c", "/etc/mysqlrouter/goldfren.conf"]
-    restart: unless-stopped
-    secrets:
-      - router_cert
-      - router_key
-    volumes:
-      - ./Docker/router/mysqlrouter.conf:/etc/mysqlrouter/goldfren.conf:ro
-    networks:
-      database:
-        aliases: [mysql-router]
     depends_on:
       goldfren_mysql:
         condition: service_healthy
@@ -84,9 +66,11 @@ services:
       <<: *backend-environment
       GOLDFREN_MIGRATION: "1"
       GOLDFREN_MYSQL_MIGRATION_PASSWORD: *local-migration-password
-    command: ["sh", "-ec", "python manage.py migrate_databases && python manage.py import_catalog --repository"]
+    command: ["python", "manage.py", "migrate_databases"]
     volumes:
       - ./Backend:/goldfren
+      - ${GOLDFREN_LOG_DIR:-./logs}:/goldfren/logs
+      - ${GOLDFREN_MEDIA_DIR:-./Backend/GoldFren_Media}:/goldfren/GoldFren_Media
       - ./SQL:/goldfren-dataset:ro
     networks:
       - database
@@ -102,9 +86,6 @@ services:
       GOLDFREN_MYSQL_DATA_PASSWORD: *local-data-password
       GOLDFREN_DEBUG: "True"
       GOLDFREN_TRUST_NGINX_IP: "1"
-      GOLDFREN_DB_CONN_MAX_AGE: "${GOLDFREN_DB_CONN_MAX_AGE:-0}"
-      GOLDFREN_DB_ROUTE_HOST: "${GOLDFREN_DB_ROUTE_HOST:-goldfren_mysql}"
-      GOLDFREN_DB_ROUTE_PORT: "${GOLDFREN_DB_ROUTE_PORT:-3306}"
       GOLDFREN_DB_SSL_CA: ${GOLDFREN_DB_SSL_CA:-}
       PYTHONUNBUFFERED: "1"
     command:
@@ -116,8 +97,9 @@ services:
         exec python manage.py runserver 0.0.0.0:8000
     volumes:
       - ./Backend:/goldfren
-      - ./Backend/GoldFren_Media:/goldfren/GoldFren_Media
+      - ${GOLDFREN_MEDIA_DIR:-./Backend/GoldFren_Media}:/goldfren/GoldFren_Media
       - static_volume:/goldfren/static
+      - ${GOLDFREN_LOG_DIR:-./logs}:/goldfren/logs
       - ./Backend/Keys:/goldfren/Keys:ro
       - django_cache:/tmp/django_cache
     depends_on:
@@ -173,7 +155,7 @@ services:
       - "127.0.0.1:${GOLDFREN_WEB_PORT:-80}:80"
     volumes:
       - ./Docker/nginx/default.dev.conf:/etc/nginx/conf.d/default.conf:ro
-      - ./Backend/GoldFren_Media:/GoldFren_Media:ro
+      - ${GOLDFREN_MEDIA_DIR:-./Backend/GoldFren_Media}:/GoldFren_Media:ro
       - static_volume:/usr/share/nginx/html/static:ro
       - ./Frontend/public:/shared/public:ro
     depends_on:
@@ -192,12 +174,8 @@ networks:
 
 volumes:
   mysql_v2_data:
+    name: ${COMPOSE_PROJECT_NAME}_${GOLDFREN_DEV_MYSQL_VOLUME:-mysql_v2_data}
   django_cache:
+    name: ${COMPOSE_PROJECT_NAME}_${GOLDFREN_DEV_CACHE_VOLUME:-django_cache}
   static_volume:
   frontend_node_modules:
-
-secrets:
-  router_cert:
-    file: ${GOLDFREN_ROUTER_TLS_DIR:-.secrets/dev}/router-cert.pem
-  router_key:
-    file: ${GOLDFREN_ROUTER_TLS_DIR:-.secrets/dev}/router-key.pem

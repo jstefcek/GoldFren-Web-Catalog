@@ -163,6 +163,7 @@
       "pending": "Bulk import is planned."
     },
     "record_editor": {
+      "news_help": "Once published, this part appears on the News page. The most recently marked parts appear first. Clear this checkbox to remove the part from News.",
       "mark_as_new": "Mark as new",
       "add_title": "Add record",
       "edit_title": "Edit record",

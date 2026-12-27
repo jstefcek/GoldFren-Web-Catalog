@@ -14,8 +14,7 @@
   "clear_search": "Reset search filters",
   "home": "Home",
   "news": {
-    "category": "Category",
-    "all_categories": "All categories",
+    "description": "Explore new additions to the GOLDfren range. Open a part to see its specifications and which vehicles it fits.",
     "title": "What's new",
     "empty_title": "No new products yet",
     "empty_description": "Published products marked as new appear here.",

@@ -57,10 +57,24 @@ def news_query(*, category=None, search):
         params.extend((name, name))
         if search:
             params.append(search)
+    # The audit event is written in the same transaction as the flag. Later
+    # description or publication edits must not move a product to the top.
+    products = " UNION ALL ".join(selects)
+    sql = f"""
+        SELECT products.*, featured.featured_at
+        FROM ({products}) products
+        LEFT JOIN (
+            SELECT resource, record_id, MAX(occurred_at) AS featured_at
+            FROM catalog_audit_event
+            WHERE JSON_UNQUOTE(JSON_EXTRACT(details, '$.changes.is_new.after')) IN ('1', 'true')
+              AND action IN ('created', 'updated')
+            GROUP BY resource, record_id
+        ) featured ON featured.resource = products.category AND featured.record_id = products.kod
+    """
     return CatalogQuery(
-        " UNION ALL ".join(selects), tuple(params),
-        ("row_id", "category", "kod", "cislo_dilu", "obrazek", "vektor"),
-        "category ASC, cislo_dilu ASC, kod ASC",
+        sql, tuple(params),
+        ("row_id", "category", "kod", "cislo_dilu", "obrazek", "vektor", "featured_at"),
+        "featured_at DESC, category ASC, cislo_dilu ASC, kod ASC",
     )
 
 

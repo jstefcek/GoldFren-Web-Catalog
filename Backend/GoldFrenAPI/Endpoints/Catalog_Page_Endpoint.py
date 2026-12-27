@@ -5,6 +5,7 @@ from GoldFrenAPI.urls import urlpatterns as operation_patterns
 from GoldFrenAPI.Views.Catalog_Page_View import (
     export_catalog, get_admin_manufacturer, get_admin_product, get_admin_vehicle, get_catalog_page, get_disc_detail,
 )
+from GoldFrenAPI.Views.Catalog_Write_View import set_product_news
 from GoldFrenAPI.Views.Image_View import get_catalog_thumbnail
 from GoldFrenAPI.Views.Vozidla_View import get_vozidlo_filtered_view, get_vozidlo_sortiment_view
 
@@ -50,6 +51,7 @@ urlpatterns = [
             {"resource": "sortiment", "group_positions": True}, name="v2_product_compatibility"),
     *listing_routes(f"{PRODUCT}/vozidla", "v2_product_fitments", "sortiment", product_parameter=True),
     *listing_routes(f"{PRODUCT}/filter", "v2_product_search", "products", fitments_only=True),
+    re_path(rf"^{PRODUCT}/admin/{PRODUCT_ID}/news/?$", set_product_news, name="v2_set_product_news"),
     *listing_routes(f"{PRODUCT}/admin", "v2_admin_products", "admin_products"),
     re_path(rf"^{PRODUCT}/admin/{PRODUCT_ID}/?$", get_admin_product, name="v2_admin_product"),
     *listing_routes(PRODUCT, "v2_products", "products"),

@@ -138,11 +138,12 @@ export default function FieldRenderer({
             checked={value === true}
             disabled={isDisabled(col)}
             aria-invalid={hasError || undefined}
-            aria-describedby={hasError ? `${id}-error` : undefined}
+            aria-describedby={[col.description && `${id}-help`, hasError && `${id}-error`].filter(Boolean).join(" ") || undefined}
             onCheckedChange={(checked) => onChange(col.key, checked === true)}
           />
           <label htmlFor={id} className="text-sm font-semibold text-gray-800">{fieldLabel}</label>
         </div>
+        {col.description && <p id={`${id}-help`} className="text-sm leading-5 text-gray-600">{t(col.description)}</p>}
         {hasError && <p id={`${id}-error`} className="text-xs text-red-700">{error}</p>}
       </div>
     );

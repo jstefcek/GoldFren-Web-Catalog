@@ -255,6 +255,8 @@ class CatalogUploadTests(SimpleTestCase):
         self.assertEqual(response["Content-Type"], "image/webp")
         with Image.open(BytesIO(response.content)) as preview:
             self.assertEqual(preview.size, (160, 80))
+        with Image.open(BytesIO(self.client.get(path, {"size": "card"}).content)) as card:
+            self.assertEqual(card.size, (640, 320))
         with patch("GoldFrenAPI.Services.Image_Service.Image.open", side_effect=AssertionError):
             self.assertEqual(self.client.get(path).content, response.content)
 

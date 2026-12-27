@@ -50,13 +50,13 @@ The original estimate of **29–55 developer days** covers phases 0–12. Apply 
 | Environment | Compose file | Environment file |
 | --- | --- | --- |
 | Development | [docker-compose.dev.yaml](../docker-compose.dev.yaml) | `.env.dev` (optional with local defaults) |
-| Production | [docker-compose.prod.yaml](../docker-compose.prod.yaml) | `.env.prod` |
+| Production | [docker-compose.prod.yaml](../docker-compose.prod.yaml) | `.env` |
 
 Both Compose files use project name `goldfren`. Use a unique project name and fresh volumes for the rehearsal. Production Compose publishes ports 80 and 443. Use an isolated host or override those bindings with free ports when rehearsing alongside the existing deployment. [.env.example](../.env.example) lists the settings.
 
 ```sh
 docker compose --env-file .env.dev -f docker-compose.dev.yaml up
-docker compose --env-file .env.prod -f docker-compose.prod.yaml config --quiet
+docker compose -f docker-compose.prod.yaml config --quiet
 ```
 
 ### Foundation and October snapshot verification
@@ -86,11 +86,11 @@ Verified on `dev-web-refactor` at `93f55eb` using disposable MySQL 9.7.4.1. The 
 | Services and repositories | Business transactions and parameterized raw SQL using Django cursors |
 | Django `default` database | `goldfren_core` for users, groups, permissions, sessions and admin history |
 | Django `catalog` database | `goldfren_data` for products, vehicles, relationships and views |
-| MySQL Router | Pool eligible application connections after validation against direct connections |
+| SQLAlchemy | Pool direct MySQL connections per Django worker and database alias |
 | One-shot migration service | Use the backend image to migrate both databases directly and validate the result |
 | Backup service | Protect both databases and uploaded media, with tested restoration |
 
-The migration service connects directly to MySQL. Application requests use Django-managed connections, with a configurable route through MySQL Router. Django's database router selects the database alias for each app. MySQL Router handles network connections. Each database keeps its own migration history.
+The migration service connects directly to MySQL. Application requests use pooled connections. Django's database router selects the database alias for each app. Each database keeps its own migration history.
 
 <a id="phase-0"></a>
 ## Phase 0 — Baseline and recovery
@@ -151,7 +151,7 @@ The [MySQL initializer](../Docker/mysql/01-goldfren.sh) provisions databases, gr
 
 - [x] Split the verified baseline into reference tables, products, vehicles, relationship tables, views, reference rows and configuration. Preserve existing names, keys, constraints and publication behavior.
 - [x] Verify all 26 catalog tables and 16 views from the reviewed snapshot. Document intentional changes discovered in phase 0 separately from Django bookkeeping tables.
-- [x] Resolve the unqualified target in [020_subkategorie.sql](../SQL/020_subkategorie.sql). Remove accidental dependencies on the connection's default schema and legacy view definers.
+- [x] Resolve the unqualified target in the subcategory inserts in [the catalog seed](../SQL/catalog.sql). Remove accidental dependencies on the connection's default schema and legacy view definers.
 - [x] Build an explicit, resumable import command with source checksums, batch counts and duplicate protection. Preserve IDs and load parent records before dependent rows.
 - [x] Reconcile reference and configuration rows against the October production snapshot by stable key. Flag conflicts for review and preserve administrator edits. Ensure each row has a single import owner.
 - [x] Verify counts, ID ranges, next IDs, foreign keys, variant visibility, relationship counts, view results and Czech, German and English text in rehearsal. Verify media references after copying the supplied uploads.
@@ -187,13 +187,8 @@ The October snapshot rehearsal preserved four users, both groups, four Internal 
 
 - [x] Replace manual connections in [MySQL.py](../Backend/Components/MySQL.py), [Service_utils.py](../Backend/GoldFrenAPI/Services/Service_utils.py) and [count helpers](../Backend/GoldFrenAPI/utils/utils.py) with Django-managed cursors on the correct database alias.
 - [x] Keep parameterized raw SQL, SQL views and dictionary-shaped results. Close cursors after use and let Django manage connection lifetime. Test decimals, dates, nulls and generated IDs.
-- [x] Establish a direct-connection baseline under [Gunicorn's two synchronous workers](../Backend/gunicorn.conf.py). Start with `CONN_MAX_AGE=60` in production, below the MySQL idle timeout, and `0` for local runserver. Enable connection health checks.
-- [x] Test a configurable MySQL Router service with a compatible pinned release, classic protocol, supported TLS settings, connection sharing, bounded idle connections and timeouts. Keep migrations and backups on direct connections.
-- [x] Compare direct reuse with Router pooling under concurrent requests. Record connection creation rate, active and idle sessions, median and p95 latency, errors and recovery after a database restart.
-- [x] Test transaction isolation, insert IDs, session state, connection loss and recovery. Verify no open database connections are inherited from the preloaded Gunicorn parent.
-- [x] Document the chosen production route, pool limits and fallback. Direct TLS stays enabled by default. Enable Router pooling when production measurements justify it.
-
-**Complete when** all catalog queries use Django-managed connections, reuse is measured, and the pooled and direct paths produce equivalent results. A persistent connection per worker and a shared pool are different mechanisms.
+- [x] Use SQLAlchemy pooling for both runtime aliases. Return connections at the end of each request and initialize pools within each Gunicorn worker. Keep migrations and backups on direct connections.
+- See the [database runbook](database-foundation.md#schema-choices-and-connection-routing) for pool limits and the historical comparison with MySQL Router.
 
 <a id="phase-6"></a>
 ## Phase 6 — Repositories and transactions
@@ -246,7 +241,7 @@ Login uses the expiration of the issued access token. Accounts in both groups us
 - [x] Define a versioned API contract supporting `page`, `page_size`, `ordering`, `search` and domain filters. Return `data`, `count`, `page`, `page_size`, `total_pages`, `next` and `previous`. Document page numbering and navigation types.
 - [x] Start with page 1, default size 25 and maximum 100. Validate page bounds and permitted sort fields. Return HTTP 200 with an empty collection for valid searches with no matches.
 - [x] Apply visibility, filtering, grouping and sorting before pagination. Use the same logical records for counts and pages, with a unique tie-breaker for every sort order. Preserve filters in navigation.
-- [x] Fix brake-disc totals by counting the same visible base and variant rows returned by [the updated view](../Backend/Catalog/migrations/sql/0008_disc_variant_publication.sql). Give each variant a stable row identity in the versioned API.
+- [x] Fix brake-disc totals by counting the same visible base and variant rows returned by [the updated view](../Backend/Catalog/migrations/sql/initial.sql). Give each variant a stable row identity in the versioned API.
 - [x] Fix grouped brake-pad searches so multiple positions cannot inflate product counts. Cover empty, first, last and out-of-range pages, ties and changes in filters.
 - [x] Ship paginated v2 listings and fetch full product records on demand in the editor. Verify representative listing payloads and full record fields.
 - [ ] Confirm the remaining legacy API consumers. Retire unrestricted `limit=0` after the last consumer moves.
@@ -435,6 +430,6 @@ Prioritize these items after the core migration using production measurements an
 ## Reference documentation
 
 - [Django migration operations](https://docs.djangoproject.com/en/6.1/ref/migration-operations/), [multiple databases](https://docs.djangoproject.com/en/6.1/topics/db/multi-db/) and [raw SQL](https://docs.djangoproject.com/en/6.1/topics/db/sql/)
-- [Django persistent connections](https://docs.djangoproject.com/en/6.1/ref/databases/#persistent-connections) and [MySQL Router connection sharing](https://dev.mysql.com/doc/mysql-router/26.10/en/mysql-router-general-features-connection-sharing.html)
+- [SQLAlchemy connection pooling](https://docs.sqlalchemy.org/en/20/core/pooling.html)
 - [MySQL 9.7 release notes](https://dev.mysql.com/doc/relnotes/mysql/9.7/en/) and [Docker Compose startup order](https://docs.docker.com/compose/how-tos/startup-order/)
 - [React lazy loading](https://react.dev/reference/react/lazy), [TanStack Table pagination](https://tanstack.com/table/latest/docs/framework/react/guide/pagination) and [shadcn/ui data tables](https://ui.shadcn.com/docs/components/data-table)

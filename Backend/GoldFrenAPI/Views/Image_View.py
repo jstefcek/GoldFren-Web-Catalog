@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 def get_catalog_thumbnail(request, category, media_type, filename):
     """Serve the grid preview independently of the paginated JSON request."""
     try:
-        preview = catalog_thumbnail(category, media_type, filename)
+        preview = catalog_thumbnail(category, media_type, filename, card=request.GET.get("size") == "card")
     except (OSError, ValueError, Image.DecompressionBombError) as error:
         raise Http404 from error
     return HttpResponse(preview, content_type="image/webp")

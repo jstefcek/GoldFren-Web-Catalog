@@ -1,10 +1,8 @@
 import time
 
-from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.db import DatabaseError, connections
 
-from Accounts.models import AccountImport
 from goldfren.database import CATALOG_DB, check_runtime_databases
 
 
@@ -32,12 +30,6 @@ class Command(BaseCommand):
         check_runtime_databases()
         if installed:
             with connections[CATALOG_DB].cursor() as cursor:
-                cursor.execute("SELECT completed FROM catalog_import WHERE id = 1 AND source = 'snapshot'")
+                cursor.execute("SELECT completed FROM catalog_import WHERE id = 1 AND source IN ('repository', 'snapshot')")
                 if cursor.fetchone() != (1,):
-                    raise CommandError("A completed production catalog snapshot is required.")
-            if not AccountImport.objects.filter(pk=1).exists():
-                raise CommandError("The production account and history import is required.")
-            if not get_user_model().objects.filter(
-                is_active=True, is_staff=True, is_superuser=True, groups__name="Internal"
-            ).exclude(groups__name="External").exists():
-                raise CommandError("An active Internal superuser is required.")
+                    raise CommandError("A completed catalog installation is required.")

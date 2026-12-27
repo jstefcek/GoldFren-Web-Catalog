@@ -32,7 +32,7 @@ class InvalidUpload(ValueError):
     """The uploaded file or its requested catalog destination is invalid."""
 
 
-def catalog_thumbnail(category, media_type, filename):
+def catalog_thumbnail(category, media_type, filename, *, card=False):
     """Cache one small grid preview per revision of a public catalog raster."""
     root = Path(settings.MEDIA_ROOT).resolve()
     source = root / category / media_type / filename
@@ -40,13 +40,14 @@ def catalog_thumbnail(category, media_type, filename):
     if not image_format or source.resolve() != source:
         raise FileNotFoundError
     stat = source.stat()
-    key = f"thumbnail:{THUMBNAIL_SIZE}:{category}:{media_type}:{filename}:{stat.st_mtime_ns}:{stat.st_size}"
+    size = 640 if card else THUMBNAIL_SIZE
+    key = f"thumbnail:{size}:{category}:{media_type}:{filename}:{stat.st_mtime_ns}:{stat.st_size}"
 
     def render():
         with Image.open(source, formats=[image_format]) as image:
             if image.width * image.height > MAX_IMAGE_PIXELS:
                 raise ValueError("Image dimensions are too large.")
-            image.thumbnail((THUMBNAIL_SIZE, THUMBNAIL_SIZE), Image.Resampling.LANCZOS)
+            image.thumbnail((size, size), Image.Resampling.LANCZOS)
             preview = ImageOps.exif_transpose(image)
             output = BytesIO()
             preview.save(output, format="WEBP", quality=85)

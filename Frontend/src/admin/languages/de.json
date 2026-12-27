@@ -163,6 +163,7 @@
       "pending": "Der Datenimport ist geplant."
     },
     "record_editor": {
+      "news_help": "Nach der Veröffentlichung erscheint das Teil unter Neuheiten. Zuletzt markierte Teile stehen oben. Entfernen Sie das Häkchen, um das Teil aus den Neuheiten zu nehmen.",
       "mark_as_new": "Als neu markieren",
       "add_title": "Eintrag hinzufügen",
       "edit_title": "Eintrag bearbeiten",

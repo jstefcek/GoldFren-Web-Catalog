@@ -18,7 +18,7 @@ import { Button } from "./shadcn/button";
 const messages = "admin.record_editor.";
 const mediaFields = [["obrazek", "image"], ["vektor", "vector"]];
 const statusFields = new Set(["publikovat", "is_new", "is_valid", "is_staff"]);
-const newProductField = { key: "is_new", label: messages + "mark_as_new", type: "checkbox", editable: true };
+const newProductField = { key: "is_new", label: messages + "mark_as_new", description: messages + "news_help", type: "checkbox", editable: true };
 const wideFields = new Set(["cislo_dilu", "nazev_modelu", "username", "popis", "poznamka"]);
 const sections = [
   { key: "details", icon: ListChecks },
@@ -165,7 +165,7 @@ function CatalogRecordForm({ mode, config, rowData, category, token, transform, 
       if (!creating) await upload(id);
       if (!newRecordId) {
         const payload = transform(category, values, creating ? null : id);
-        if (isProduct) payload.is_new = values.is_new === true;
+        if (isProduct && (creating || values.is_new !== initial.is_new)) payload.is_new = values.is_new === true;
         const result = await requestJson(endpoint, {
           token,
           method: creating ? "POST" : "PUT",

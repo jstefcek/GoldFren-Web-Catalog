@@ -4,7 +4,13 @@ import logging
 from django.db import DatabaseError, transaction
 from django.http import JsonResponse
 from rest_framework import serializers
-from rest_framework.exceptions import ValidationError
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import NotFound, ValidationError
+
+from Components.MySQL import catalog_cursor
+from GoldFrenAPI.Authentication.Auth_Permissions import IsInternalUser
+from GoldFrenAPI.Repositories.vehicles import PRODUCT_RELATIONS
+from GoldFrenAPI.Services.catalog_cache import invalidate_catalog_on_commit
 
 from GoldFrenAPI.Services.catalog_audit import catalog_snapshot, field_changes, record_catalog_event
 from goldfren.database import CATALOG_DB
@@ -84,3 +90,26 @@ def publish_product(request, action, label, resource, product_id):
     if result is False:
         return JsonResponse({"error": "Catalog record not found."}, status=404)
     return JsonResponse({"message": f"{label} kod - {product_id} - publication state updated successfully"})
+
+@api_view(["PATCH"])
+@permission_classes([IsInternalUser])
+def set_product_news(request, category, product_id):
+    featured = request.data.get("is_new") if isinstance(request.data, Mapping) else None
+    if not isinstance(featured, bool):
+        raise ValidationError({"is_new": "Expected a boolean."})
+    table, _ = PRODUCT_RELATIONS[category]
+    with transaction.atomic(using=CATALOG_DB), catalog_cursor() as cursor:
+        cursor.execute(f"SELECT cislo_dilu, is_new FROM {table} WHERE kod = %s FOR UPDATE", (product_id,))
+        row = cursor.fetchone()
+        if row is None:
+            raise NotFound("Product not found.")
+        label, previous = row
+        if bool(previous) != featured:
+            cursor.execute(
+                f"UPDATE {table} SET is_new = %s, aktualizoval = %s, aktualizovano = NOW() WHERE kod = %s",
+                (featured, request.user.pk, product_id),
+            )
+            record_catalog_event(request.user.pk, "updated", category, product_id, {"cislo_dilu": label},
+                                 {"changes": {"is_new": {"before": bool(previous), "after": featured}}})
+            invalidate_catalog_on_commit()
+    return JsonResponse({"is_new": featured})

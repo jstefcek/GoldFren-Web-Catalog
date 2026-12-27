@@ -1,8 +1,0 @@
-[Unit]
-Description=Watch for renewed GoldFren certificates in %f
-
-[Path]
-PathExistsGlob=%f/nginx/certbot/reload/renewed.*
-
-[Install]
-WantedBy=multi-user.target

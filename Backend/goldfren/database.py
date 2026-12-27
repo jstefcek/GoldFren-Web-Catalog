@@ -23,14 +23,13 @@ def password(name):
     return path.read_text().rstrip("\r\n") if path.is_file() else os.getenv(f"{prefix}_PASSWORD", "")
 
 
-def databases(debug):
+def databases():
     migration_job = os.getenv("GOLDFREN_MIGRATION") == "1"
     role = "migration" if migration_job else "data"
-    direct_host = os.getenv("GOLDFREN_MYSQL_HOST", "goldfren_mysql")
-    direct_port = os.getenv("GOLDFREN_MYSQL_PORT", "3306")
-    host = direct_host if migration_job else os.getenv("GOLDFREN_DB_ROUTE_HOST", direct_host)
-    port = direct_port if migration_job else os.getenv("GOLDFREN_DB_ROUTE_PORT", direct_port)
-    max_age = 0 if migration_job else int(os.getenv("GOLDFREN_DB_CONN_MAX_AGE", 0 if debug else 60))
+    backend = {"ENGINE": "django.db.backends.mysql"} if migration_job else {
+        "ENGINE": "dj_db_conn_pool.backends.mysql",
+        "POOL_OPTIONS": {"POOL_SIZE": 4, "MAX_OVERFLOW": 0, "RECYCLE": 240, "PRE_PING": True},
+    }
     ca = os.getenv("GOLDFREN_DB_SSL_CA")
     options = {
         "charset": "utf8mb4",
@@ -42,14 +41,13 @@ def databases(debug):
 
     return {
         alias: {
-            "ENGINE": "django.db.backends.mysql",
+            **backend,
             "NAME": name,
-            "HOST": host,
-            "PORT": port,
+            "HOST": os.getenv("GOLDFREN_MYSQL_HOST", "goldfren_mysql"),
+            "PORT": os.getenv("GOLDFREN_MYSQL_PORT", "3306"),
             "USER": f"goldfren_{role}",
             "PASSWORD": password(role),
-            "CONN_MAX_AGE": max_age,
-            "CONN_HEALTH_CHECKS": True,
+            "CONN_MAX_AGE": 0,
             "OPTIONS": options.copy(),
         }
         for alias, name in (

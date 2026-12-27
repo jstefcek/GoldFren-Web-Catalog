@@ -1,17 +1,14 @@
-from contextlib import contextmanager
 import hashlib
 from itertools import islice
 import json
-import os
 from pathlib import Path
-import re
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db import DatabaseError, connections, transaction
-import sqlparse
+from django.db import DatabaseError, connections
 
 from Accounts.models import AccountImport, LegacyIdentity
-from Catalog.schema import DATASET, REPOSITORY_TABLES, TABLES, key_columns, table_columns
+from Catalog.schema import REPOSITORY_TABLES, TABLES, key_columns, table_columns
+from Catalog.seed_v1 import checkpoint, install_repository, load_table
 from Catalog.snapshots import BATCH_SIZE, encode_row, file_digest, next_id, table_snapshot
 from goldfren.database import CATALOG_DB, database_lock
 
@@ -26,44 +23,27 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         snapshot = options["snapshot"]
-        if snapshot:
-            manifest = self.load_snapshot(snapshot)
-            tables = tuple(table for table in TABLES if table in manifest)
-            source = "snapshot"
-        else:
-            directory = Path(os.getenv("GOLDFREN_REPOSITORY_DATASET", "/goldfren-dataset"))
-            if not directory.is_dir():
-                directory = Path(__file__).resolve().parents[4] / "SQL"
-            files = [self.repository_file(directory, number) for number, _ in DATASET]
-            approved = json.loads(
-                (Path(__file__).resolve().parents[2] / "repository-v1.json").read_text(encoding="utf-8")
-            )
-            for path in files:
-                if approved.get(path.name) != file_digest(path):
-                    raise CommandError(f"{path.name}: repository v1 checksum mismatch.")
-            manifest = [approved[path.name] for path in files]
-            tables = REPOSITORY_TABLES
-            source = "repository"
-        checksum = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+        if options["repository"]:
+            with database_lock():
+                install_repository(connections[CATALOG_DB])
+            self.stdout.write("Repository catalog installed.")
+            return
 
+        manifest = self.load_snapshot(snapshot)
+        tables = tuple(table for table in TABLES if table in manifest)
+        checksum = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
         with database_lock(), connections[CATALOG_DB].cursor() as cursor:
-            index, completed = self.checkpoint(cursor, source, checksum)
+            index, completed = checkpoint(cursor, "snapshot", checksum)
             if completed:
                 self.stdout.write("This dataset was already installed.")
                 return
-            mapping = {}
-            if snapshot:
-                cursor.execute("SET SESSION information_schema_stats_expiry = 0")
-                if not AccountImport.objects.filter(pk=1).exists():
-                    raise CommandError("Install the approved account fixture and ownership mappings first.")
-                mapping = dict(LegacyIdentity.objects.values_list("legacy_id", "user_id"))
-            for table_index in range(index, len(tables)):
-                table = tables[table_index]
+            cursor.execute("SET SESSION information_schema_stats_expiry = 0")
+            if not AccountImport.objects.filter(pk=1).exists():
+                raise CommandError("Install the approved account fixture and ownership mappings first.")
+            mapping = dict(LegacyIdentity.objects.values_list("legacy_id", "user_id"))
+            for table in tables[index:]:
                 try:
-                    if snapshot:
-                        count = self.import_snapshot_table(cursor, table, snapshot, manifest[table], mapping)
-                    else:
-                        count = self.import_repository_table(cursor, table, files[table_index], manifest[table_index])
+                    count = self.import_snapshot_table(cursor, table, snapshot, manifest[table], mapping)
                     self.stdout.write(f"{table}: {count} rows")
                 except DatabaseError as error:
                     code = error.args[0] if error.args and isinstance(error.args[0], int) else "unknown"
@@ -84,52 +64,6 @@ class Command(BaseCommand):
         except (OSError, KeyError, TypeError, ValueError):
             raise CommandError("Provide a complete version 1 catalog snapshot.") from None
 
-    def repository_file(self, directory, number):
-        files = list(directory.glob(f"{number:03d}_*.sql"))
-        if len(files) != 1:
-            raise CommandError(f"Expected one repository dataset file for {number:03d}.")
-        return files[0]
-
-    def checkpoint(self, cursor, source, checksum):
-        cursor.execute("SELECT source, checksum, next_table, completed FROM catalog_import WHERE id = 1")
-        existing = cursor.fetchone()
-        if existing:
-            previous_source, previous_checksum, index, complete = existing
-            if (previous_source, previous_checksum) != (source, checksum):
-                raise CommandError("A different dataset is already recorded. Reconcile from a fresh restore.")
-            return index, complete
-
-        # A nonempty target may contain local changes or preexisting reference rows.
-        for table in TABLES:
-            cursor.execute(f"SELECT 1 FROM `{table}` LIMIT 1")
-            if cursor.fetchone():
-                raise CommandError(f"{table} already contains rows. Review the stable keys before importing.")
-        cursor.execute(
-            "INSERT INTO catalog_import (id, source, checksum, next_table) VALUES (1, %s, %s, 0)",
-            (source, checksum),
-        )
-        return 0, False
-
-    @contextmanager
-    def load_table(self, cursor):
-        with transaction.atomic(using=CATALOG_DB):
-            yield
-            cursor.execute("UPDATE catalog_import SET next_table = next_table + 1 WHERE id = 1")
-
-    def import_repository_table(self, cursor, table, path, checksum):
-        data = path.read_bytes()
-        if hashlib.sha256(data).hexdigest() != checksum:
-            raise CommandError(f"{table}: repository dataset changed during import.")
-        prefix = re.compile(rf"\AINSERT INTO (?:goldfren_data\.)?{table}\b", re.IGNORECASE)
-        count = 0
-        with self.load_table(cursor):
-            for statement in sqlparse.split(data.decode("utf-8")):
-                if not prefix.match(statement):
-                    raise CommandError(f"{table}: unexpected statement in repository dataset.")
-                cursor.execute(prefix.sub(f"INSERT INTO `{table}`", statement, count=1))
-                count += cursor.rowcount
-        return count
-
     def import_snapshot_table(self, cursor, table, directory, entry, mapping):
         columns = table_columns(cursor, table)
         if "is_new" not in entry["columns"]:
@@ -141,7 +75,7 @@ class Command(BaseCommand):
         if auto_increment is not None and (type(auto_increment) is not int or auto_increment < 1):
             raise CommandError(f"{table}: invalid source auto-increment.")
         if table == "d_adapter_attachment":
-            # 0005 makes this an explicitly supplied shared key.
+            # The attachment shares its parent’s explicitly supplied key.
             auto_increment = None
         target_next_id = next_id(cursor, table)
         if (target_next_id is None) != (auto_increment is None):
@@ -156,7 +90,7 @@ class Command(BaseCommand):
         source_digest = hashlib.sha256()
         expected_digest = hashlib.sha256()
         count = 0
-        with self.load_table(cursor), (directory / f"{table}.jsonl").open("rb") as stream:
+        with load_table(cursor, CATALOG_DB), (directory / f"{table}.jsonl").open("rb") as stream:
             while batch := list(islice(stream, BATCH_SIZE)):
                 records = []
                 for line in batch:

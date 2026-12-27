@@ -25,14 +25,6 @@ def set_publication_state(sql_table: str, publikovat: int, item_id: int, editor_
     )
 
 
-def get_all_items(sql_view: str, limit: int = None, page: int = None, states: bool = False):
-    """
-    Function to get all items from the database.
-    """
-    publication = "Publikovat in (0,1)" if states else "Publikovat = 1"
-    return get_records(f"SELECT * FROM {sql_view} WHERE {publication}", limit=limit, page=page)
-
-
 def get_item_by_id(sql_view: str, item_id: int, states: bool = False):
     """
     Function to get a single item by ID.

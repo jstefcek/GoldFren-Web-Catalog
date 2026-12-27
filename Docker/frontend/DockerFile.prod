@@ -22,5 +22,7 @@ RUN npm run build \
 FROM nginx:1.31.11-alpine
 COPY --from=frontend /goldfren_frontend/dist/ /usr/share/nginx/html/
 COPY --from=django /goldfren/static/ /usr/share/nginx/html/static/
-COPY Docker/nginx/default.prod.conf /etc/nginx/conf.d/default.conf
+COPY Docker/nginx/default.prod.conf /etc/nginx/catalog-tls.conf
+COPY Docker/nginx/acme-bootstrap.conf /etc/nginx/catalog-acme.conf
+COPY --chmod=0755 Docker/nginx/40-catalog-tls.sh /docker-entrypoint.d/40-catalog-tls.sh
 COPY nginx/ssl-params.conf /etc/nginx/snippets/ssl-params.conf
