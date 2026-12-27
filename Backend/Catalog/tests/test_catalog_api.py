@@ -244,6 +244,26 @@ class CatalogUploadTests(SimpleTestCase):
         self.media_root = Path(media_directory.name)
         self.enterContext(override_settings(MEDIA_ROOT=self.media_root, MEDIA_URL="/GoldFren_Media/"))
 
+    @override_settings(CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}})
+    def test_grid_thumbnail_tracks_replaced_photos(self):
+        """Cache the resized preview until the public photo is replaced."""
+        photo = self.media_root / "desticky" / "image" / "001.jpg"
+        photo.parent.mkdir(parents=True)
+        Image.new("RGB", (640, 320), "red").save(photo)
+        path = "/api/goldfren/v2/thumbnails/desticky/image/001.jpg"
+        response = self.client.get(path)
+        self.assertEqual(response["Content-Type"], "image/webp")
+        with Image.open(BytesIO(response.content)) as preview:
+            self.assertEqual(preview.size, (160, 80))
+        with patch("GoldFrenAPI.Services.Image_Service.Image.open", side_effect=AssertionError):
+            self.assertEqual(self.client.get(path).content, response.content)
+
+        Image.new("RGB", (300, 600), "blue").save(photo)
+        with Image.open(BytesIO(self.client.get(path).content)) as preview:
+            self.assertEqual(preview.size, (80, 160))
+        photo.unlink()
+        self.assertEqual(self.client.get(path).status_code, 404)
+
     @patch("GoldFrenAPI.Services.Image_Service.catalog_cursor")
     def test_invalid_upload_keeps_previously_saved_media(self, cursor_context):
         """Replace a photo only after the new raster file has been decoded and written."""

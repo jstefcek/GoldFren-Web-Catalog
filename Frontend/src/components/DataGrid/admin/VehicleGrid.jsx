@@ -6,8 +6,7 @@ import {
 import { Boxes, FileText, SearchX, ShieldCheck, ShieldOff } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useGridUrl } from "../../../hooks/UsePublicGrid";
-import { keepCatalogPage, readCatalogPage } from "../../../hooks/UseCatalogQuery";
-import { useGridFilterDebounce } from "../../../hooks/UseGridFilterDebounce";
+import { encodeGridFilters, keepCatalogPage, readCatalogPage } from "../../../hooks/UseCatalogQuery";
 import { apiUrl, catalogApi, retryRead } from "../../../services/apiClient";
 import { RequestError, RouteLoading } from "../../../utils/RouteState";
 import { columnsConfig } from "../Column_Config";
@@ -24,9 +23,11 @@ const config = columnsConfig.vozidla;
 const filterable = config.filter(({ filterable }) => filterable);
 const emptyRows = [];
 const emptySelection = new Map();
+const emptySorting = [];
 const features = tableFeatures({ rowPaginationFeature, rowSelectionFeature, rowSortingFeature });
+const getRowId = (row) => row.row_id;
 
-function VehicleCell({ row, column, t, onOpen }) {
+function renderVehicleCell(row, column, t, onOpen) {
   const value = row[column.key];
   if (column.link) {
     return (
@@ -66,38 +67,34 @@ export default function VehicleGrid({ vehicleType, session, onOpen, onExpired, r
     filter.column === "all" || filterable.some(({ key }) => key === filter.column)
       ? filter : { ...filter, column: "all" }
   ), [url.filters]);
-  const filterTerms = filters.flatMap(({ column, value }) =>
-    value.trim() ? [[column, value.trim().slice(0, 255)]] : []
-  );
-  const filterKey = filterTerms.length ? JSON.stringify(filterTerms) : "";
-  const { applied, waiting: filterChanged } = useGridFilterDebounce(filterKey);
+  const filterKey = useMemo(() => encodeGridFilters(filters), [filters]);
   const scope = JSON.stringify([filterKey, revision]);
   const selected = selection.scope === scope ? selection.rows : emptySelection;
-  if (selection.scope !== scope) setSelection({ scope, rows: emptySelection });
-  const rowSelection = Object.fromEntries([...selected.keys()].map((id) => [id, true]));
+  if (selection.rows.size && selection.scope !== scope) setSelection({ scope, rows: emptySelection });
+  const rowSelection = useMemo(() => Object.fromEntries(Array.from(selected.keys(), (id) => [id, true])), [selected]);
 
   const sortColumn = filterable.find(({ key }) => key === url.ordering.replace(/^-/, ""))?.key;
-  const sorting = sortColumn ? [{ id: sortColumn, desc: url.ordering.startsWith("-") }] : [];
+  const desc = url.ordering.startsWith("-");
+  const sorting = useMemo(() => sortColumn ? [{ id: sortColumn, desc }] : emptySorting, [sortColumn, desc]);
   const ordering = sortColumn ? url.ordering : "vyrobce";
   const { pageSize, currentPage } = url;
-  const pagination = { pageIndex: currentPage - 1, pageSize };
-  const pageFilters = { kategorie_kod: vehicleType, grid_filters: applied, ordering, page_size: pageSize };
+  const pagination = useMemo(() => ({ pageIndex: currentPage - 1, pageSize }), [currentPage, pageSize]);
+  const pageFilters = { kategorie_kod: vehicleType, grid_filters: filterKey, ordering, page_size: pageSize };
   const params = { ...pageFilters, page: currentPage };
   const queryScope = ["catalog", "private", "vehicles", session.raw.user.id, i18n.resolvedLanguage, vehicleType];
   const query = useQuery({
     queryKey: [...queryScope, params],
     queryFn: ({ signal }) => readCatalogPage(path, { params, signal, token: session.access_token }),
-    enabled: !filterChanged,
     staleTime: 30_000,
     retry: retryRead,
     placeholderData: keepCatalogPage(queryScope),
   });
-  const failed = !filterChanged && query.isError;
+  const failed = query.isError;
   const rejectedPage = failed && currentPage > 1 && Boolean(query.error?.detail?.page);
   useEffect(() => {
-    if (rejectedPage && !filterChanged) setPage(1, true);
+    if (rejectedPage) setPage(1, true);
     if (query.error?.status === 401) onExpired();
-  }, [filterChanged, onExpired, query.error, rejectedPage, setPage]);
+  }, [onExpired, query.error, rejectedPage, setPage]);
 
   const columns = useMemo(() => [
     { id: "select", enableSorting: false },
@@ -105,7 +102,7 @@ export default function VehicleGrid({ vehicleType, session, onOpen, onExpired, r
       accessorKey: column.key,
       header: column.label ? t(column.label) : t("datagrid.vehicle.assignments"),
       enableSorting: column.sortable,
-      cell: ({ row }) => <VehicleCell row={row.original} column={column} t={t} onOpen={onOpen} />,
+      meta: { renderValue: (row) => renderVehicleCell(row, column, t, onOpen) },
     })),
   ], [onOpen, t]);
 
@@ -114,7 +111,7 @@ export default function VehicleGrid({ vehicleType, session, onOpen, onExpired, r
     features,
     data: query.data?.data ?? emptyRows,
     columns,
-    getRowId: (row) => row.row_id,
+    getRowId,
     state: { pagination, sorting, rowSelection },
     manualPagination: true,
     manualSorting: true,
@@ -165,9 +162,9 @@ export default function VehicleGrid({ vehicleType, session, onOpen, onExpired, r
     }
   };
 
-  const loading = (!query.data && (filterChanged || query.isPending)) || rejectedPage;
+  const loading = query.isPending || rejectedPage;
   const empty = !query.data?.data.length;
-  const busy = filterChanged || query.isPlaceholderData || query.isFetching;
+  const busy = query.isPlaceholderData || query.isFetching;
   const reset = () => {
     setSelection({ scope, rows: emptySelection });
     url.reset();
@@ -178,7 +175,12 @@ export default function VehicleGrid({ vehicleType, session, onOpen, onExpired, r
         pageSize={pageSize}
         onPageSizeChange={url.setPageSize}
         filters={
-          <CatalogFilters columns={filterable} filters={filters} hasActiveFilter={Boolean(filterKey)} onChange={url.setFilters} onReset={reset} />
+          <CatalogFilters
+            columns={filterable}
+            filters={filters}
+            onChange={(next) => url.setFilters(next, encodeGridFilters(next) !== filterKey)}
+            onReset={reset}
+          />
         }
       >
         <div>

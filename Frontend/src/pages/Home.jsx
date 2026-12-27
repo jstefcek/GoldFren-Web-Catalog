@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { SearchX } from "lucide-react";
@@ -59,7 +59,7 @@ function Home() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const encoded = params.get("catalog");
-  const search = parseSearch(encoded);
+  const search = useMemo(() => parseSearch(encoded), [encoded]);
   const draftCategory = categories.find(({ key }) => key === params.get("category"))?.key;
   const titleRef = useRef(null);
   const scrollToResults = useRef(false);
@@ -69,7 +69,10 @@ function Home() {
     params: { vozidlo_kod: search?.vehicleId },
     allowEmpty: {},
   });
-  const fitments = Object.entries(summary.data ?? {}).filter(([, group]) => group.items?.length > 0);
+  const summaryData = summary.data;
+  const fitments = useMemo(() => Object.entries(summaryData ?? {})
+    .filter(([, group]) => group.items?.length > 0)
+    .map(([category, { items }]) => [category, items.map((item) => addMediaUrls(item, category))]), [summaryData]);
 
   // Track new searches and keep their pagination shareable.
   const isSearchComplete = (data, selectedCategory) => {
@@ -151,7 +154,7 @@ function Home() {
               <>
                 {fitments.length > 1 && (
                   <nav aria-label={t("homeCatalog.result_groups")} className="mb-4 flex flex-wrap gap-2">
-                    {fitments.map(([category, { items }]) => (
+                    {fitments.map(([category, items]) => (
                       <a key={category} href={`#results-${category}`} className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-medium text-gray-800 hover:border-red-200 hover:bg-red-50 hover:text-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
                         {t(category)}<span className="rounded bg-gray-100 px-1.5 text-xs tabular-nums">{items.length}</span>
                       </a>
@@ -159,13 +162,13 @@ function Home() {
                   </nav>
                 )}
                 <div className="space-y-5">
-                  {fitments.map(([category, { items }]) => (
+                  {fitments.map(([category, items]) => (
                     <section key={category} id={`results-${category}`} className="scroll-mt-24">
                       <h3 className="mb-2 text-base font-semibold text-gray-950 sm:text-lg">{t(category)}</h3>
                       <PublicDataGrid
                         category={category}
                         apiCategory={category + "_home"}
-                        apiData={items.map((item) => addMediaUrls(item, category))}
+                        apiData={items}
                         listAll={true}
                       />
                     </section>

@@ -1,10 +1,10 @@
 import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router";
-import { catalogRows, readCatalogPage, useCatalogRead } from "./UseCatalogQuery";
-import { useGridFilterDebounce } from "./UseGridFilterDebounce";
+import { catalogRows, encodeGridFilters, readCatalogPage, useCatalogRead } from "./UseCatalogQuery";
 
 const pageSizes = [10, 25, 50, 100];
 const emptyFilters = [{ id: 0, column: "all", value: "" }];
+const emptyRows = [];
 
 // Keep saved brake-pad search URLs working after correcting the EBC column key.
 const normalizeGridField = (field) => field.replace(/^(-?)konkurence_ebs$/, "$1konkurence_ebc");
@@ -53,7 +53,10 @@ export function useGridUrl(enabled, defaultPageSize = 10) {
     pageSize: enabled && pageSizes.includes(requestedSize) ? requestedSize : defaultPageSize,
     currentPage: enabled && Number.isInteger(requestedPage) && requestedPage > 0 && requestedPage <= 2 ** 31 - 1
       ? requestedPage : 1,
-    setFilters: (next) => update({ filters: JSON.stringify(next.map(({ column, value }) => [column, value])), page: null }, true),
+    setFilters: (next, resetPage) => update({
+      filters: JSON.stringify(next.map(({ column, value }) => [column, value])),
+      ...(resetPage && { page: null }),
+    }, true),
     setPage,
     setPageSize: (size) => update({ size: size === defaultPageSize ? null : size, page: null }),
     setOrdering: (sort) => update({ sort, page: null }),
@@ -69,27 +72,27 @@ const gridFields = {
 };
 
 export function usePublicGrid({ path, category, filters, searchFilters, page, pageSize, sortColumn, sortDirection }) {
-  const field = (column) => gridFields[category]?.[column] ?? column;
-  const terms = searchFilters.flatMap(({ column, value }) =>
-    value.trim() ? [[field(column), value.trim().slice(0, 255)]] : []
-  );
-  const { applied, waiting } = useGridFilterDebounce(terms.length ? JSON.stringify(terms) : "", Boolean(path));
+  const fieldMap = gridFields[category];
+  const gridFilters = useMemo(() => path ? encodeGridFilters(searchFilters, fieldMap) : undefined, [path, searchFilters, fieldMap]);
+  const field = (column) => fieldMap?.[column] ?? column;
   const ordering = sortColumn ? `${sortDirection === "desc" ? "-" : ""}${field(sortColumn)}`
     : category === "vehicles" ? "vyrobce" : undefined;
   const query = useCatalogRead(path, {
-    params: { ...filters, grid_filters: applied || undefined, page_size: pageSize, ordering, page },
-    enabled: !waiting,
+    params: { ...filters, grid_filters: gridFilters, page_size: pageSize, ordering, page },
     keepPage: true,
     read: readCatalogPage,
   });
-  const rows = useMemo(() => query.data ? catalogRows(query.data.data, category) : [], [category, query.data]);
+  const { data: pagination, isPending, isPlaceholderData, isError, error, refetch } = query;
+  const data = pagination?.data;
+  const rows = useMemo(() => data ? catalogRows(data, category) : emptyRows, [category, data]);
 
   return {
-    ...query,
     rows,
-    pagination: query.data,
-    isLoading: Boolean(path && !query.data && (waiting || query.isPending)),
-    isUpdating: waiting || query.isPlaceholderData,
-    isError: !waiting && query.isError,
+    pagination,
+    isLoading: Boolean(path && isPending),
+    isUpdating: isPlaceholderData,
+    isError,
+    error,
+    refetch,
   };
 }

@@ -5,6 +5,7 @@ from GoldFrenAPI.urls import urlpatterns as operation_patterns
 from GoldFrenAPI.Views.Catalog_Page_View import (
     export_catalog, get_admin_manufacturer, get_admin_product, get_admin_vehicle, get_catalog_page, get_disc_detail,
 )
+from GoldFrenAPI.Views.Image_View import get_catalog_thumbnail
 from GoldFrenAPI.Views.Vozidla_View import get_vozidlo_filtered_view, get_vozidlo_sortiment_view
 
 
@@ -23,6 +24,8 @@ VEHICLE_ID = r"(?P<vehicle_id>[0-9]+)"
 
 # Lists use versioned queries before the shared detail, write, authentication and metrics operations.
 urlpatterns = [
+    re_path(rf"^thumbnails/{PRODUCT}/(?P<media_type>image|vector)/(?P<filename>[\w-][\w.-]*)$",
+            get_catalog_thumbnail, name="v2_catalog_thumbnail"),
     *listing_routes("users", "v2_users", "users"),
     re_path(r"^audit/?$", get_audit_log, name="v2_audit_log"),
     re_path(r"^novinky/?$", get_catalog_page, {"resource": "news"}, name="v2_product_news"),

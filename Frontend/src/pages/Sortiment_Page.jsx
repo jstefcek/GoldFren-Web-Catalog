@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import CatalogBreadcrumbs from "../components/Catalog/CatalogBreadcrumbs";
-import PublicDataGrid from "../components/DataGrid/public/PublicDataGrid";
+import CatalogGrid from "../components/DataGrid/shared/CatalogGrid";
 import PageHeading from "../components/ui/PageHeading";
 import { trackTopSortimentCategory } from "../utils/GoogleAnalytics";
 import { catalogApi } from "../services/apiClient";
@@ -24,7 +24,7 @@ export default function SortimentPage({ category }) {
         leading={<img src={`/icons/${icon}.svg`} alt="" className="size-8 object-contain sm:size-9" />}
         className="mb-5 sm:mb-6"
       />
-      <PublicDataGrid category={label} catalogPath={catalogApi(`${label}/`)} />
+      <CatalogGrid category={label} catalogPath={catalogApi(`${label}/`)} />
     </section>
   );
 }

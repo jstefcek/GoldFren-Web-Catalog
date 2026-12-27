@@ -1,15 +1,30 @@
 import logging
 
 from django.db import DatabaseError
+from django.http import Http404, HttpResponse
+from django.views.decorators.cache import cache_control
+from django.views.decorators.http import require_safe
+from PIL import Image
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from GoldFrenAPI.Authentication.Auth_Permissions import IsInternalUser
-from GoldFrenAPI.Services.Image_Service import InvalidUpload, save_image_file
+from GoldFrenAPI.Services.Image_Service import InvalidUpload, catalog_thumbnail, save_image_file
 
 
 logger = logging.getLogger(__name__)
+
+
+@require_safe
+@cache_control(public=True, max_age=300)
+def get_catalog_thumbnail(request, category, media_type, filename):
+    """Serve the grid preview independently of the paginated JSON request."""
+    try:
+        preview = catalog_thumbnail(category, media_type, filename)
+    except (OSError, ValueError, Image.DecompressionBombError) as error:
+        raise Http404 from error
+    return HttpResponse(preview, content_type="image/webp")
 
 
 class ImageUploadView(APIView):

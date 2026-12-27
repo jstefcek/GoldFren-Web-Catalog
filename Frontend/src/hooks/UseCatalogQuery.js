@@ -5,6 +5,16 @@ import { dataTransformers } from "./DataTransformers/DataTransformer";
 
 const serverUrl = import.meta.env.VITE_API_URL || window.location.origin;
 
+export function encodeGridFilters(filters, fieldMap) {
+  const pairs = new Set();
+  for (const { column, value } of filters) {
+    const term = value.trim().slice(0, 255);
+    if (term) pairs.add(JSON.stringify([fieldMap?.[column] ?? column, term]));
+  }
+  // Filter groups are order independent. Share cached pages for equivalent requests.
+  return pairs.size ? `[${Array.from(pairs).sort().join(",")}]` : undefined;
+}
+
 export function keepCatalogPage(queryScope) {
   return (previous, previousQuery) => {
     const key = previousQuery?.queryKey;
@@ -84,7 +94,8 @@ export function catalogRows(rows, category) {
       };
     }
 
-    const item = { ...addMediaUrls(row, category), id: row.kod };
+    const item = addMediaUrls(row, category);
+    item.id = row.kod;
     if (category === "desticky") item.material_text = row.material;
     if (category === "adaptery") item.roztec_brzdice = row.roztec_brzdic;
     if (category === "kotouce") {

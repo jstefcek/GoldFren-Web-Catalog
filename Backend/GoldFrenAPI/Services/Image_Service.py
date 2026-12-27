@@ -1,10 +1,12 @@
 import os
 from contextlib import nullcontext
+from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from xml.etree import ElementTree
 
 from django.conf import settings
+from django.core.cache import cache
 from django.db import transaction
 from PIL import Image, ImageOps
 
@@ -17,6 +19,7 @@ from goldfren.database import CATALOG_DB
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_IMAGE_PIXELS = 24_000_000
 IMAGE_FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG"}
+THUMBNAIL_SIZE = 160  # The grid displays 80 CSS pixels, including on high-density screens.
 SVG_NAMESPACE = "{http://www.w3.org/2000/svg}"
 STATIC_SVG_ELEMENTS = frozenset("""
     svg g defs style title desc metadata path line polyline polygon rect circle ellipse
@@ -27,6 +30,29 @@ ElementTree.register_namespace("", SVG_NAMESPACE[1:-1])
 
 class InvalidUpload(ValueError):
     """The uploaded file or its requested catalog destination is invalid."""
+
+
+def catalog_thumbnail(category, media_type, filename):
+    """Cache one small grid preview per revision of a public catalog raster."""
+    root = Path(settings.MEDIA_ROOT).resolve()
+    source = root / category / media_type / filename
+    image_format = IMAGE_FORMATS.get(source.suffix.lower())
+    if not image_format or source.resolve() != source:
+        raise FileNotFoundError
+    stat = source.stat()
+    key = f"thumbnail:{THUMBNAIL_SIZE}:{category}:{media_type}:{filename}:{stat.st_mtime_ns}:{stat.st_size}"
+
+    def render():
+        with Image.open(source, formats=[image_format]) as image:
+            if image.width * image.height > MAX_IMAGE_PIXELS:
+                raise ValueError("Image dimensions are too large.")
+            image.thumbnail((THUMBNAIL_SIZE, THUMBNAIL_SIZE), Image.Resampling.LANCZOS)
+            preview = ImageOps.exif_transpose(image)
+            output = BytesIO()
+            preview.save(output, format="WEBP", quality=85)
+            return output.getvalue()
+
+    return cache.get_or_set(key, render, timeout=7 * 24 * 60 * 60)
 
 
 class StaticSvgTreeBuilder(ElementTree.TreeBuilder):

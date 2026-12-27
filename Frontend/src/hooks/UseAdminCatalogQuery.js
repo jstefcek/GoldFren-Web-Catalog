@@ -4,8 +4,7 @@ import { useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../services/authContext";
 import { catalogApi, requestJson, retryRead } from "../services/apiClient";
-import { keepCatalogPage, readCatalogCollection, readCatalogPage } from "./UseCatalogQuery";
-import { useGridFilterDebounce } from "./UseGridFilterDebounce";
+import { encodeGridFilters, keepCatalogPage, readCatalogCollection, readCatalogPage } from "./UseCatalogQuery";
 
 export function useAdminCatalogRead(path, {
   scope = [], params, enabled = true, read = requestJson, keepPage = false, staleTime = 30_000,
@@ -53,27 +52,26 @@ const emptyRows = [];
 
 export function useAdminGrid({ listing, searchFilters, page, pageSize, sortColumn, sortDirection }) {
   const { path, params, scope = [], fieldMap, mapRows } = listing ?? {};
-  const terms = searchFilters.flatMap(({ column, value }) =>
-    value.trim() ? [[fieldMap?.[column] ?? column, value.trim().slice(0, 255)]] : []
-  );
-  const { applied, waiting } = useGridFilterDebounce(terms.length ? JSON.stringify(terms) : "", Boolean(path));
+  const gridFilters = useMemo(() => path ? encodeGridFilters(searchFilters, fieldMap) : undefined, [path, searchFilters, fieldMap]);
 
   const ordering = sortColumn ? `${sortDirection === "desc" ? "-" : ""}${fieldMap?.[sortColumn] ?? sortColumn}` : undefined;
   const query = useAdminCatalogRead(path, {
     scope,
-    params: { ...params, grid_filters: applied, ordering, page_size: pageSize, page },
-    enabled: !waiting,
+    params: { ...params, grid_filters: gridFilters, ordering, page_size: pageSize, page },
     keepPage: true,
     read: readCatalogPage,
   });
-  const rows = useMemo(() => query.data ? mapRows?.(query.data.data) ?? query.data.data : emptyRows, [mapRows, query.data]);
+  const { data: pagination, isPending, isPlaceholderData, isFetching, isError, error, refetch } = query;
+  const data = pagination?.data;
+  const rows = useMemo(() => data ? mapRows?.(data) ?? data : emptyRows, [mapRows, data]);
 
   return {
-    ...query,
     rows,
-    pagination: query.data,
-    isLoading: !query.data && (waiting || query.isPending),
-    isUpdating: waiting || query.isPlaceholderData,
-    isError: !waiting && query.isError,
+    pagination,
+    isLoading: isPending,
+    isUpdating: isPlaceholderData || (isFetching && !isPending),
+    isError,
+    error,
+    refetch,
   };
 }

@@ -1,12 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  columnFilteringFeature,
   columnVisibilityFeature,
-  createFilteredRowModel,
   createPaginatedRowModel,
   createSortedRowModel,
   functionalUpdate,
-  globalFilteringFeature,
   rowPaginationFeature,
   rowSelectionFeature,
   rowSortingFeature,
@@ -18,8 +15,10 @@ import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
 import { useGridUrl, usePublicGrid } from "../../../hooks/UsePublicGrid";
 import { useAdminGrid } from "../../../hooks/UseAdminCatalogQuery";
+import { encodeGridFilters } from "../../../hooks/UseCatalogQuery";
 import { useRememberedState } from "../../../hooks/UseRememberedState";
 import { useAuth } from "../../../services/authContext";
+import { catalogApi } from "../../../services/apiClient";
 import { RequestError, RouteLoading } from "../../../utils/RouteState";
 import { columnsConfig } from "../Column_Config";
 import { TextTruncate } from "../ui/Custom_TextTruncate";
@@ -35,14 +34,12 @@ import StatusPanel from "../../ui/StatusPanel";
 
 const emptyFilters = [{ id: 0, column: "all", value: "" }];
 const emptyRows = [];
+const emptySelection = new Map();
 const features = tableFeatures({
-  columnFilteringFeature,
   columnVisibilityFeature,
-  globalFilteringFeature,
   rowPaginationFeature,
   rowSelectionFeature,
   rowSortingFeature,
-  filteredRowModel: createFilteredRowModel(),
   paginatedRowModel: createPaginatedRowModel(),
   sortedRowModel: createSortedRowModel(),
 });
@@ -53,9 +50,27 @@ const getRowId = (row) => row.row_id ?? [
 
 const normalize = (value) => String(value ?? "").toLowerCase();
 
-function matchTerms(row, column, terms) {
-  const value = normalize(row.getValue(column));
-  return terms.some((term) => value.includes(term));
+function useLocalRows(data, columns, filterKey) {
+  const active = Boolean(filterKey);
+  const searchIndex = useMemo(() => active ? data.map((row) =>
+    Object.fromEntries(columns.map(({ key }) => [key, normalize(row[key])]))
+  ) : null, [active, columns, data]);
+  return useMemo(() => {
+    if (!searchIndex) return data;
+    const groups = new Map();
+    for (const [column, value] of JSON.parse(filterKey)) {
+      if (!groups.has(column)) groups.set(column, []);
+      groups.get(column).push(value.toLowerCase());
+    }
+    const allTerms = groups.get("all") ?? [];
+    groups.delete("all");
+    const columnTerms = [...groups];
+    return data.filter((_, index) => {
+      const values = searchIndex[index];
+      return columnTerms.every(([key, terms]) => terms.some((term) => values[key].includes(term)))
+        && (!allTerms.length || columns.some(({ key }) => allTerms.some((term) => values[key].includes(term))));
+    });
+  }, [columns, data, filterKey, searchIndex]);
 }
 
 function sortValues(first, second, column) {
@@ -65,13 +80,17 @@ function sortValues(first, second, column) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function CatalogCell({ category, config, row, value, t }) {
+function renderCatalogCell(category, config, row, value, label, t) {
   if ((config.type === "image" || config.type === "vector") && value) {
+    const thumbnail = /\.(?:jpe?g|png)$/i.test(value)
+      ? value.replace("/GoldFren_Media/", catalogApi("thumbnails/"))
+      : undefined;
     return (
       <div className="flex min-w-20 items-center justify-center">
         <CustomImageViewer
           src={value}
-          alt={t(config.label)}
+          thumbnailSrc={thumbnail}
+          alt={label}
           fullSize
           className="size-20 max-w-20 object-contain"
         />
@@ -90,7 +109,7 @@ function CatalogCell({ category, config, row, value, t }) {
     );
   }
   if (config.useTruncation) {
-    return <TextTruncate text={value} maxRows={config.maxRows || 3} />;
+    return <TextTruncate text={value} maxRows={config.maxRows || 3} t={t} />;
   }
   return value ?? <span className="text-gray-500">—</span>;
 }
@@ -103,23 +122,24 @@ function canHideColumn(column, index) {
 
 function catalogColumns(config, category, t, selectable, renderCell) {
   return [
-    ...(selectable ? [{ id: "select", enableSorting: false, enableGlobalFilter: false, enableHiding: false }] : []),
-    ...config.map((column, index) => ({
-      accessorKey: column.key,
-      header: t(column.label || column.buttonLabel || "datagrid.actions"),
-      enableSorting: Boolean(column.sortable),
-      enableHiding: canHideColumn(column, index),
-      enableGlobalFilter: isSearchable(column),
-      filterFn: matchTerms,
-      sortFn: sortValues,
-      cell: ({ row, getValue }) => {
-        const value = getValue();
-        const rendered = renderCell?.(row.original, column, value);
-        return rendered === undefined
-          ? <CatalogCell category={category} config={column} row={row.original} value={value} t={t} />
-          : rendered;
-      },
-    })),
+    ...(selectable ? [{ id: "select", enableSorting: false, enableHiding: false }] : []),
+    ...config.map((column, index) => {
+      const header = t(column.label || column.buttonLabel || "datagrid.actions");
+      const renderValue = (row) => {
+        const value = row[column.key];
+        const rendered = renderCell?.(row, column, value);
+        if (rendered !== undefined) return rendered;
+        return renderCatalogCell(category, column, row, value, header, t);
+      };
+      return {
+        accessorKey: column.key,
+        header,
+        enableSorting: Boolean(column.sortable),
+        enableHiding: canHideColumn(column, index),
+        sortFn: sortValues,
+        meta: { renderValue },
+      };
+    }),
   ];
 }
 
@@ -141,7 +161,7 @@ function CatalogGrid({
   const [localFilters, setLocalFilters] = useRememberedState(gridKey && gridKey + ".filters", emptyFilters);
   const [localOrdering, setLocalOrdering] = useRememberedState(gridKey && gridKey + ".sort", "");
   const [localPagination, setLocalPagination] = useRememberedState(gridKey && gridKey + ".page", { pageSize: defaultPageSize, pageIndex: 0 });
-  const [selection, setSelection] = useState({ filters: "", rows: new Map() });
+  const [selection, setSelection] = useState({ filters: "", rows: emptySelection });
 
   const config = configuredColumns || columnsConfig[apiCategory] || columnsConfig[category] || emptyRows;
   const preferenceKey = `goldfren.catalog.columns.${exportCategory || apiCategory || category}`;
@@ -176,25 +196,18 @@ function CatalogGrid({
   const sortColumn = config.find(({ key, sortable }) => sortable && key === ordering.replace(/^-/, ""))?.key;
   const sortDirection = ordering.startsWith("-") ? "desc" : "asc";
   const sorting = useMemo(() => sortColumn ? [{ id: sortColumn, desc: sortDirection === "desc" }] : [], [sortColumn, sortDirection]);
-  const pagination = catalogPath ? { pageSize: url.pageSize, pageIndex: url.currentPage - 1 } : localPagination;
-  const { pageSize, pageIndex } = pagination;
+  const pageSize = catalogPath ? url.pageSize : localPagination.pageSize;
+  const pageIndex = catalogPath ? url.currentPage - 1 : localPagination.pageIndex;
+  const pagination = useMemo(() => ({ pageSize, pageIndex }), [pageSize, pageIndex]);
 
-  // Keep the existing AND between columns and OR between terms in the same column.
-  const groups = useMemo(() => {
-    const terms = new Map();
-    for (const { column, value } of searchFilters) {
-      const term = normalize(value).trim();
-      if (term) terms.set(column, [...(terms.get(column) || []), term]);
-    }
-    return terms;
-  }, [searchFilters]);
-  const columnFilters = useMemo(() => [...groups]
-    .filter(([id]) => id !== "all").map(([id, value]) => ({ id, value })), [groups]);
-  const filterScope = JSON.stringify([[...groups], revision]);
-  const selectionRows = selection.filters === filterScope ? selection.rows : new Map();
+  const filterKey = useMemo(() => encodeGridFilters(searchFilters), [searchFilters]);
+  const filterScope = JSON.stringify([filterKey?.toLowerCase(), revision]);
+  const selectionRows = selection.filters === filterScope ? selection.rows : emptySelection;
   // Forget selections when returning to the table with different URL filters.
-  if (selection.filters !== filterScope) setSelection({ filters: filterScope, rows: selectionRows });
-  const rowSelection = Object.fromEntries([...selectionRows.keys()].map((id) => [id, true]));
+  if (selection.rows.size && selection.filters !== filterScope) {
+    setSelection({ filters: filterScope, rows: emptySelection });
+  }
+  const rowSelection = useMemo(() => Object.fromEntries(Array.from(selectionRows.keys(), (id) => [id, true])), [selectionRows]);
 
   const publicQuery = usePublicGrid({
     path: catalogPath, category: category.endsWith("_vozidla") ? "vehicles" : category,
@@ -205,9 +218,10 @@ function CatalogGrid({
   });
   const remote = Boolean(catalogPath || admin);
   const query = admin ? privateQuery : publicQuery;
-  const data = remote ? query.rows : apiData ?? emptyRows;
+  const localRows = useLocalRows(apiData ?? emptyRows, searchableColumns, remote ? undefined : filterKey);
+  const data = remote ? query.rows : localRows;
   const serverPage = query.pagination;
-  const busy = Boolean(remote && (query.isUpdating || (admin && query.isFetching && !query.isLoading)));
+  const busy = remote && query.isUpdating;
   const loading = Boolean(remote && query.isLoading);
   const failed = Boolean(remote && query.isError);
   const columns = useMemo(() => catalogColumns(config, category, t, selectable, renderCell), [config, category, t, selectable, renderCell]);
@@ -233,9 +247,7 @@ function CatalogGrid({
   const table = useTable({
     features,
     data, columns, getRowId,
-    state: { sorting, pagination, rowSelection, columnVisibility, columnFilters, globalFilter: groups.get("all") },
-    globalFilterFn: matchTerms,
-    getColumnCanGlobalFilter: (column) => column.columnDef.enableGlobalFilter === true,
+    state: { sorting, pagination, rowSelection, columnVisibility },
     onSortingChange,
     onPaginationChange,
     onColumnVisibilityChange: setColumnVisibility,
@@ -249,7 +261,6 @@ function CatalogGrid({
       }
       setSelection({ filters: filterScope, rows: selected });
     },
-    manualFiltering: remote,
     manualSorting: remote,
     manualPagination: listAll || remote,
     rowCount: serverPage?.count,
@@ -274,7 +285,7 @@ function CatalogGrid({
   }, [catalogPath, clampedPage, pageCount, rejectedPage, setUrlPage]);
 
   const reset = () => {
-    setSelection({ filters: filterScope, rows: new Map() });
+    setSelection({ filters: filterScope, rows: emptySelection });
     if (catalogPath) url.reset();
     else {
       setLocalFilters(emptyFilters);
@@ -283,10 +294,11 @@ function CatalogGrid({
     }
   };
   const filter = (next) => {
-    if (catalogPath) url.setFilters(next);
+    const resetPage = encodeGridFilters(next) !== filterKey;
+    if (catalogPath) url.setFilters(next, resetPage);
     else {
       setLocalFilters(next);
-      setLocalPagination((previous) => ({ ...previous, pageIndex: 0 }));
+      if (resetPage && pageIndex > 0) setLocalPagination((previous) => ({ ...previous, pageIndex: 0 }));
     }
   };
 
@@ -299,7 +311,7 @@ function CatalogGrid({
         pageSize={pageSize}
         onPageSizeChange={listAll ? undefined : table.setPageSize}
         filters={
-          <CatalogFilters columns={searchableColumns} filters={searchFilters} hasActiveFilter={groups.size > 0} onChange={filter} onReset={reset} />
+          <CatalogFilters columns={searchableColumns} filters={searchFilters} onChange={filter} onReset={reset} local={!remote} />
         }
       >
         <CatalogColumns
@@ -319,7 +331,7 @@ function CatalogGrid({
           category={category}
           exportCategory={exportCategory}
           columns={config.filter(({ label }) => label)}
-          onClear={() => setSelection({ filters: filterScope, rows: new Map() })}
+          onClear={() => setSelection({ filters: filterScope, rows: emptySelection })}
         />
       )}
 
@@ -337,7 +349,7 @@ function CatalogGrid({
               title={t("datagrid.no_results_found")}
               centered
               className="min-h-36"
-              actions={groups.size > 0 && <Button variant="outline" size="sm" onClick={reset}>{t("datagrid.reset")}</Button>}
+              actions={filterKey && <Button variant="outline" size="sm" onClick={reset}>{t("datagrid.reset")}</Button>}
             />
           )
         ) : null}

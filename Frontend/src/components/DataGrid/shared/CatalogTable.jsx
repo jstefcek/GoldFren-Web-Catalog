@@ -1,3 +1,4 @@
+import { memo, useMemo } from "react";
 import { flexRender } from "@tanstack/react-table";
 import { ArrowDown, ArrowDownUp, ArrowUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -5,9 +6,59 @@ import { Button } from "../../ui/shadcn/button";
 import { Checkbox } from "../../ui/shadcn/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../ui/shadcn/table";
 
+// A filtered page may contain the same records in different positions. Compare all
+// fields because edit actions also use properties that aren't displayed in the table.
+function sameRecord(previous, next) {
+  if (previous.columns !== next.columns) return false;
+  const first = previous.record;
+  const second = next.record;
+  if (first === second) return true;
+  const keys = Object.keys(first);
+  return keys.length === Object.keys(second).length
+    && keys.every((key) => Object.hasOwn(second, key) && Object.is(first[key], second[key]));
+}
+
+const CatalogValues = memo(function CatalogValues({ columns, record }) {
+  return columns.map(({ id, columnDef }) => (
+    <TableCell key={id}>{columnDef.meta.renderValue(record)}</TableCell>
+  ));
+}, sameRecord);
+
+const CatalogRow = memo(function CatalogRow({ row, columns, reportCells, selectable, selected, t }) {
+  return (
+    <TableRow
+      data-state={selected ? "selected" : undefined}
+      className="even:bg-gray-50/65 hover:bg-red-50/65 data-[state=selected]:bg-red-50"
+    >
+      {selectable && (
+        <TableCell className="w-12 px-3 text-center">
+          <input
+            type="checkbox"
+            className="size-[18px] cursor-pointer align-middle accent-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+            aria-label={t("datagrid.select_row", { item: row.original.cislo_dilu ?? row.original.oznaceni_vozidla ?? row.id })}
+            checked={selected}
+            onChange={(event) => row.toggleSelected(event.target.checked)}
+          />
+        </TableCell>
+      )}
+      {columns ? <CatalogValues columns={columns} record={row.original} /> : reportCells.map((cell) => (
+        <TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>
+      ))}
+    </TableRow>
+  );
+});
+
 export function CatalogTable({ table, label, busy, isLoading, failed }) {
   const { t } = useTranslation();
   const rows = table.getRowModel().rows;
+  // Resolve the visible columns once per table. Analytics reports use TanStack's
+  // full cell context, while catalog and vehicle columns read the record directly.
+  const visible = table.getVisibleLeafColumns?.() ?? table.getAllLeafColumns();
+  const selectable = visible[0]?.id === "select";
+  const columns = useMemo(() => {
+    const values = selectable ? visible.slice(1) : visible;
+    return values.every((column) => column.columnDef.meta?.renderValue) ? values : null;
+  }, [selectable, visible]);
   const pageChecked = Boolean(table.getIsAllPageRowsSelected?.())
     || (table.getIsSomePageRowsSelected?.() ? "indeterminate" : false);
 
@@ -49,24 +100,15 @@ export function CatalogTable({ table, label, busy, isLoading, failed }) {
       </TableHeader>
       <TableBody inert={busy || undefined}>
         {!isLoading && !failed && rows.map((row) => (
-          <TableRow
+          <CatalogRow
             key={row.id}
-            data-state={row.getIsSelected?.() ? "selected" : undefined}
-            className="even:bg-gray-50/65 hover:bg-red-50/65 data-[state=selected]:bg-red-50"
-          >
-            {(row.getVisibleCells?.() ?? row.getAllCells()).map((cell) => cell.column.id === "select" ? (
-              <TableCell key={cell.id} className="w-12 px-3 text-center">
-                <Checkbox
-                  aria-label={t("datagrid.select_row", { item: row.original.cislo_dilu ?? row.original.oznaceni_vozidla ?? row.id })}
-                  checked={row.getIsSelected()}
-                  disabled={busy}
-                  onCheckedChange={(checked) => row.toggleSelected(checked === true)}
-                />
-              </TableCell>
-            ) : (
-              <TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>
-            ))}
-          </TableRow>
+            row={row}
+            columns={columns}
+            reportCells={columns ? undefined : row.getAllCells()}
+            selectable={selectable}
+            selected={Boolean(row.getIsSelected?.())}
+            t={t}
+          />
         ))}
       </TableBody>
     </Table>
