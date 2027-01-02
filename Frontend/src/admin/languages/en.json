@@ -393,12 +393,19 @@
     "retry_loading": "Try again"
   },
   "setup_board": {
-    "assigned": "Assigned items",
-    "changes": "Changes",
-    "available": "Available items",
-    "no_assigned": "No assigned records",
-    "no_changes": "No changes",
-    "no_available": "No available records",
-    "remove_change": "Remove"
+    "category": "Product category",
+    "available": "Available",
+    "assigned": "Assigned",
+    "search": "Part number or position",
+    "add": "Add",
+    "remove": "Remove",
+    "undo": "Undo",
+    "added": "Added",
+    "removed": "Removed",
+    "no_assigned": "No products assigned in this category",
+    "no_available": "No products available in this category",
+    "changes": "Pending changes",
+    "back": "Back",
+    "review": "Review changes"
   }
 }

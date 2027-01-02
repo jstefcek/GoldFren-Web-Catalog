@@ -68,7 +68,7 @@ function VehicleCategory({ vehicleType }) {
         <CustomEditDialog
           category="vozidlo_sortiment"
           dialogTitle={t("datagrid.vehicle.assignments")}
-          recordLabel={dialog.row.model}
+          recordLabel={`${dialog.row.vyrobce} ${dialog.row.model} · ${dialog.row.rok_od ?? "…"}–${dialog.row.rok_do} · #${dialog.row.kod}`}
           rowData={dialog.row}
           access_token={accessToken}
           onClose={() => setDialog(null)}

@@ -1,3 +1,5 @@
+import { productLinks } from "../../layouts/HeaderConfig/menuItemsConfig";
+
 const serverUrl = import.meta.env.VITE_API_URL || window.location.origin;
 
 export const SelectValueConfig = {
@@ -54,38 +56,6 @@ export const SelectValueConfig = {
     {id: 1, label: "OEM", value: 1},
     {id: 2, label: "Oversize", value: 2},
   ]
-};
-
-// Function to build sortiment board data structure
-const buildSortimentBoard = (row = {}) => {
-  const assigned = [];
-  const groupedAssigned =
-    row.sortimenty_grouped ||
-    row.prirazene_sortimenty ||
-    row.prirazene_polozky ||
-    {};
-
-  Object.entries(groupedAssigned).forEach(([groupKey, items]) => {
-    (items || []).forEach((item) => {
-      assigned.push({
-        ...item,
-        group: item.group || groupKey,
-      });
-    });
-  });
-
-  const available = (row.dostupne_sortimenty || row.available_sortimenty || []).map(
-    (item) => ({
-      ...item,
-      group: item.group || item.type || "general",
-    })
-  );
-
-  return {
-    assigned,
-    available,
-    changes: [],
-  };
 };
 
 export const dialogColumnsConfig = {
@@ -326,15 +296,9 @@ export const dialogColumnsConfig = {
   vozidlo_sortiment: {
     primaryKey: "kod",
     editEndpoint: (kod) => `${serverUrl}/api/goldfren/v2/vozidla/sortiment/update/${kod}`,
-    fields: [
-      {key: "adaptery", label: "Adaptéry", type: "setup_board", editable: true, show: true, dataType: "object", boardLabels: {   assigned: "Již přiřazené položky",   changes: "Připravené změny",   available: "Dostupné položky", }, buildInitial: buildSortimentBoard, required: false },
-      {key: "brzdice", label: "Brzdiče", type: "setup_board", editable: true, show: true, dataType: "object", boardLabels: {   assigned: "Již přiřazené položky",   changes: "Připravené změny",   available: "Dostupné položky", }, buildInitial: buildSortimentBoard, required: false },
-      {key: "desticky", label: "Destičky", type: "setup_board", editable: true, show: true, dataType: "object", boardLabels: {   assigned: "Již přiřazené položky",   changes: "Připravené změny",   available: "Dostupné položky", }, buildInitial: buildSortimentBoard, required: false },
-      {key: "kotouce", label: "Kotouče", type: "setup_board", editable: true, show: true, dataType: "object", boardLabels: {   assigned: "Již přiřazené položky",   changes: "Připravené změny",   available: "Dostupné položky", }, buildInitial: buildSortimentBoard, required: false },
-      {key: "hadicky", label: "Hadičky", type: "setup_board", editable: true, show: true, dataType: "object", boardLabels: {   assigned: "Již přiřazené položky",   changes: "Připravené změny",   available: "Dostupné položky", }, buildInitial: buildSortimentBoard, required: false },
-      {key: "pumpy", label: "Pumpy", type: "setup_board", editable: true, show: true, dataType: "object", boardLabels: {   assigned: "Již přiřazené položky",   changes: "Připravené změny",   available: "Dostupné položky", }, buildInitial: buildSortimentBoard, required: false },
-      {key: "prislusenstvi", label: "Příslušenství", type: "setup_board", editable: true, show: true, dataType: "object", boardLabels: {   assigned: "Již přiřazené položky",   changes: "Připravené změny",   available: "Dostupné položky", }, buildInitial: buildSortimentBoard, required: false },
-    ],
+    fields: productLinks.map(({ label, icon }) => ({
+      key: label, icon, type: "setup_board", buildInitial: () => ({ changes: [] }),
+    })),
   },
 
   // Vyrobce configuration

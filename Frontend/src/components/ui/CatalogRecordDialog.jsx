@@ -1,8 +1,9 @@
 import { useId, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, FileImage, ListChecks, LoaderCircle, Pencil, Plus, ShieldCheck } from "lucide-react";
+import { Boxes, Check, FileImage, ListChecks, LoaderCircle, Pencil, Plus, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SelectValueConfig } from "../../config/ColumnConfigs/EditDialog_Config";
+import SetupBoard from "../DialogField_Components/Setup_Board";
 import FieldRenderer from "../DialogField_Components/Field_Renderer";
 import { useVehicleManufacturers } from "../../hooks/UseAdminCatalogQuery";
 import { useUnsavedChanges } from "../../hooks/UseUnsavedChanges";
@@ -65,9 +66,10 @@ export default function CatalogRecordDialog({
   const creating = mode === "add";
   const dialogTitle = title || t(messages + (creating ? "add_title" : "edit_title"));
   const subtitle = description || t(messages + (creating ? "add_description" : "edit_description"));
+  const assignmentBoard = category === "vozidlo_sortiment";
   const chrome = {
-    title: dialogTitle, description: subtitle, icon: creating ? Plus : Pencil, structured: true,
-    className: category === "vozidlo_sortiment" ? "max-w-6xl" : "max-w-3xl",
+    title: dialogTitle, description: subtitle, icon: creating ? Plus : assignmentBoard ? Boxes : Pencil, structured: true,
+    className: assignmentBoard ? "max-w-6xl max-sm:[&>header>span]:hidden" : "max-w-3xl",
   };
   if (creating || rowData) {
     return <CatalogRecordForm {...{ mode, config, rowData, category, token, transform, onClose, onSuccess, chrome }} />;
@@ -209,8 +211,12 @@ function CatalogRecordForm({ mode, config, rowData, category, token, transform, 
     }
   };
 
+  const assignmentBoard = category === "vozidlo_sortiment";
+  const changeCount = assignmentBoard ? visible.reduce((count, { key }) => count + values[key].changes.length, 0) : 0;
+  const noChanges = assignmentBoard && !changeCount;
   const submit = (event) => {
     event.preventDefault();
+    if (noChanges) return;
     if (confirming || created) {
       save();
       return;
@@ -228,47 +234,58 @@ function CatalogRecordForm({ mode, config, rowData, category, token, transform, 
     setConfirming(true);
   };
 
-  const assignmentBoard = category === "vozidlo_sortiment";
-  const primary = t(messages + (saving ? "saving" : created ? "retry_media" : confirming ? "confirm" : creating ? "create" : "save"));
+  const primary = assignmentBoard && !saving
+    ? t(confirming ? messages + "save" : "setup_board.review")
+    : t(messages + (saving ? "saving" : created ? "retry_media" : confirming ? "confirm" : creating ? "create" : "save"));
+
+  const backLabel = assignmentBoard ? "setup_board.back" : messages + "back";
 
   return (
     <RecordDialog {...chrome} onClose={close} saving={saving}>
       <form onSubmit={submit} noValidate aria-busy={saving || undefined} className="flex min-h-0 flex-1 flex-col" id={formId}>
-        <div ref={scrollArea} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-gray-50 px-4 py-4 sm:px-6 sm:py-5">
-          {sections.map(({ key, icon: Icon }) => {
-            const fields = visible.filter((column) => getSection(column) === key);
-            if (!fields.length) return null;
-            return (
-              <section key={key} aria-labelledby={assignmentBoard ? undefined : `${formId}-${key}`} className="rounded-xl border border-gray-200 bg-white shadow-sm">
-                {!assignmentBoard && (
+        {assignmentBoard ? (
+          <SetupBoard fields={visible} vehicleId={rowData.kod} values={values} onChange={change} reviewing={confirming} t={t} />
+        ) : (
+          <div ref={scrollArea} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-gray-50 px-4 py-4 sm:px-6 sm:py-5">
+            {sections.map(({ key, icon: Icon }) => {
+              const fields = visible.filter((column) => getSection(column) === key);
+              if (!fields.length) return null;
+              return (
+                <section key={key} aria-labelledby={`${formId}-${key}`} className="rounded-xl border border-gray-200 bg-white shadow-sm">
                   <h3 id={`${formId}-${key}`} className="flex items-center gap-2 border-b border-gray-100 px-4 py-3 text-sm font-semibold text-gray-950">
                     <Icon aria-hidden="true" className="size-4 text-red-700" />{t(messages + key)}
                   </h3>
-                )}
-                <div className="grid gap-4 p-4 sm:grid-cols-2">
-                  {fields.map((column) => (
-                    <div key={column.key} data-record-field={column.key} className={assignmentBoard || column.type === "label" || wideFields.has(column.key) || fields.length === 1 ? "min-w-0 sm:col-span-2" : "min-w-0"}>
-                      <FieldRenderer
-                        col={column} value={column.key === "nazev_modelu" ? model : values[column.key]} t={t}
-                        isDisabled={(field) => field.editable === false || isLocked}
-                        onChange={change} onBlur={blur} error={errors[column.key]}
-                        vyrobceOptions={manufacturerOptions} filteredSubkategorie={subcategories} rowData={rowData}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </section>
-            );
-          })}
-        </div>
+                  <div className="grid gap-4 p-4 sm:grid-cols-2">
+                    {fields.map((column) => (
+                      <div key={column.key} data-record-field={column.key} className={column.type === "label" || wideFields.has(column.key) || fields.length === 1 ? "min-w-0 sm:col-span-2" : "min-w-0"}>
+                        <FieldRenderer
+                          col={column} value={column.key === "nazev_modelu" ? model : values[column.key]} t={t}
+                          isDisabled={(field) => field.editable === false || isLocked}
+                          onChange={change} onBlur={blur} error={errors[column.key]}
+                          vyrobceOptions={manufacturerOptions} filteredSubkategorie={subcategories}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        )}
         <footer className="shrink-0 space-y-3 border-t border-gray-200 bg-white px-4 py-3 sm:px-6 sm:py-4">
           {failure && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{failure}</p>}
-          {confirming && !saving && !created && <p role="status" className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">{t(messages + (creating ? "confirm_create" : "confirm_save"))}</p>}
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="outline" disabled={saving} onClick={confirming && created === null ? () => setConfirming(false) : close}>
-              {t(messages + (confirming && created === null ? "back" : "close"))}
+          {confirming && !assignmentBoard && !saving && !created && <p role="status" className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">{t(messages + (creating ? "confirm_create" : "confirm_save"))}</p>}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {assignmentBoard && (
+              <span role="status" className="mr-auto w-full text-sm font-medium text-gray-700 sm:w-auto">
+                {t("setup_board.changes")} <span className="ml-1 rounded-md bg-gray-100 px-2 py-1 tabular-nums">{changeCount}</span>
+              </span>
+            )}
+            <Button variant="outline" disabled={saving} className={assignmentBoard ? "max-sm:px-2" : undefined}
+              onClick={confirming && created === null ? () => setConfirming(false) : close}>
+              {t(confirming && created === null ? backLabel : messages + "close")}
             </Button>
-            <Button type="submit" disabled={saving || created === false}>
+            <Button type="submit" disabled={saving || created === false || noChanges} className={assignmentBoard ? "max-sm:px-2 max-sm:[&_svg]:hidden" : undefined}>
               {saving ? <LoaderCircle aria-hidden="true" className="motion-safe:animate-spin" /> : confirming || !creating ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}
               {primary}
             </Button>

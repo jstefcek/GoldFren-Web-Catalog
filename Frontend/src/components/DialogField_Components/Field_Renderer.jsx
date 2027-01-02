@@ -7,7 +7,6 @@ import {useState, useEffect, useId} from "react";
 import { Eye, EyeOff, ImagePlus, ShieldCheck, ShieldOff } from "lucide-react";
 import { CustomImageViewer } from "../ui/Custom_ImageViewer";
 import { formatDateLong, isFileObject } from "../../utils/utils";
-import SetupBoard from "../DialogField_Components/Setup_Board";
 
 export default function FieldRenderer({
   col,
@@ -19,7 +18,6 @@ export default function FieldRenderer({
   error,
   vyrobceOptions = [],
   filteredSubkategorie = [],
-  rowData = null,
 }) {
   const id = useId();
   const [showPassword, setShowPassword] = useState(false);
@@ -310,22 +308,6 @@ export default function FieldRenderer({
         <input type="hidden" value={value ?? ""} onChange={(e) => onChange(col.key, e.target.value)} />
         <span className={labelClassName}>{t(col.label)}</span>
       </div>
-    );
-  }
-
-  if (col.type === "setup_board") {
-    const disabled = isDisabled(col);
-    return wrapper(
-      <SetupBoard
-        key={`${rowData?.kod}:${col.key}`}
-        col={col}
-        value={value}
-        t={t}
-        disabled={disabled}
-        onChange={onChange}
-        onBlur={onBlur}
-        rowData={rowData}
-      />
     );
   }
 

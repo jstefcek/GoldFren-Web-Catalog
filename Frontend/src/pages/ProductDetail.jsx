@@ -35,7 +35,7 @@ function Specifications({ product, fields, category }) {
   ];
 
   return (
-    <Card className="p-4 sm:p-5">
+    <Card className="@container/detail p-4 sm:p-5">
       <h2 className={sectionTitle}>{t("catalog.specifications")}</h2>
       <dl className="mt-3 divide-y divide-gray-200 border-t border-gray-200 text-sm">
         {details.map(([key, label]) => (
@@ -98,12 +98,12 @@ function OemReferences({ value }) {
   );
 }
 
-function CrossReferences({ references }) {
+function CrossReferences({ references, fullWidth = false }) {
   const { t } = useTranslation();
   const entries = Object.entries(references).filter(([, code]) => hasValue(code));
 
   return (
-    <Card className="p-4 sm:p-5">
+    <Card className={`p-4 sm:p-5 ${fullWidth ? "col-span-full" : ""}`}>
       <h2 className={sectionTitle}>{t("catalog.cross_references")}</h2>
       {entries.length ? (
         <table className="mt-3 w-full table-fixed border-t border-gray-200 text-left text-sm">
@@ -188,26 +188,22 @@ function ProductContent({ product, category, detail, canonicalPath }) {
         leading={<img src={`/icons/${icon}.svg`} alt="" className="size-8 object-contain sm:size-9" />}
         className="mb-5 sm:mb-6"
       />
-      <div className={`grid items-start gap-4 ${hasSpecs ? "xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : ""}`}>
-        <div className="grid min-w-0 gap-4">
-          <Card className="grid min-w-0 gap-4 p-4 sm:grid-cols-2 sm:p-5">
-            {images.map(([title, url]) => (
-              <DetailImage key={title} title={t(title)} imageUrl={url} altText={`${t(title)} – ${partNumber}`} noImageText={t("datagrid.no_image")} />
-            ))}
-          </Card>
-          {isPad && (
+      <div className={`grid gap-4 ${hasSpecs ? "lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : ""}`}>
+        <Card className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">
+          {images.map(([title, url]) => (
+            <DetailImage key={title} title={t(title)} imageUrl={url} altText={`${t(title)} – ${partNumber}`} noImageText={t("datagrid.no_image")} />
+          ))}
+        </Card>
+        {hasSpecs && <Specifications product={product} fields={detail.fields} category={label} />}
+        {isPad && (
+          <>
             <CrossReferences references={Object.fromEntries(
               Object.entries(product.konkurence ?? {}).map(([brand, code]) => [brand.toUpperCase(), code])
             )} />
-          )}
-        </div>
-        {hasSpecs && (
-          <div className="@container/detail grid min-w-0 gap-4">
-            <Specifications product={product} fields={detail.fields} category={label} />
-            {isPad && <OemReferences value={product.oem_cisla} />}
-            {isDisc && <CrossReferences references={{ Braking: product.konkurence_braking, NGBrakes: product.konkurence_ngbrakes }} />}
-          </div>
+            <OemReferences value={product.oem_cisla} />
+          </>
         )}
+        {isDisc && <CrossReferences fullWidth references={{ Braking: product.konkurence_braking, NGBrakes: product.konkurence_ngbrakes }} />}
       </div>
       <div className="mt-4">
         <Compatibility category={label} productId={product.id} gridCategory={detail.compatibility} />

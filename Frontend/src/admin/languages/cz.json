@@ -400,12 +400,19 @@
     }
   },
   "setup_board": {
-    "assigned": "Přiřazené položky",
-    "changes": "Změny",
-    "available": "Dostupné položky",
-    "no_assigned": "Žádné přiřazené záznamy",
-    "no_changes": "Žádné změny",
-    "no_available": "Žádné dostupné záznamy",
-    "remove_change": "Odebrat"
+    "category": "Kategorie sortimentu",
+    "available": "Dostupné",
+    "assigned": "Přiřazené",
+    "search": "Číslo dílu nebo pozice",
+    "add": "Přidat",
+    "remove": "Odebrat",
+    "undo": "Vrátit",
+    "added": "Přidáno",
+    "removed": "Odebráno",
+    "no_assigned": "V této kategorii není přiřazen žádný díl",
+    "no_available": "V této kategorii není dostupný žádný díl",
+    "changes": "Neuložené změny",
+    "back": "Zpět",
+    "review": "Zkontrolovat změny"
   }
 }

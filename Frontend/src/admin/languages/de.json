@@ -394,12 +394,19 @@
     "retry_loading": "Erneut versuchen"
   },
   "setup_board": {
-    "assigned": "Zugewiesene Einträge",
-    "changes": "Änderungen",
-    "available": "Verfügbare Einträge",
-    "no_assigned": "Keine zugewiesenen Einträge",
-    "no_changes": "Keine Änderungen",
-    "no_available": "Keine verfügbaren Einträge",
-    "remove_change": "Entfernen"
+    "category": "Produktkategorie",
+    "available": "Verfügbar",
+    "assigned": "Zugewiesen",
+    "search": "Teilenummer oder Position",
+    "add": "Hinzufügen",
+    "remove": "Entfernen",
+    "undo": "Rückgängig",
+    "added": "Hinzugefügt",
+    "removed": "Entfernt",
+    "no_assigned": "Keine Produkte in dieser Kategorie zugewiesen",
+    "no_available": "Keine Produkte in dieser Kategorie verfügbar",
+    "changes": "Offene Änderungen",
+    "back": "Zurück",
+    "review": "Änderungen prüfen"
   }
 }

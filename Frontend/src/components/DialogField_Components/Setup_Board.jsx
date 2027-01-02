@@ -1,510 +1,213 @@
-import { Button } from "../ui/shadcn/button";
-import { Input } from "../ui/shadcn/input";
+import { useEffect, useState } from "react";
+import { Boxes, CarFront, ChevronLeft, ChevronRight, Minus, Plus, Search, SearchX, Undo2, X } from "lucide-react";
 import { useAdminCatalogRead } from "../../hooks/UseAdminCatalogQuery";
-import { readCatalogCollection } from "../../hooks/UseCatalogQuery";
+import { readCatalogCollection, readCatalogPage } from "../../hooks/UseCatalogQuery";
 import { catalogApi } from "../../services/apiClient";
-import {useState, useRef, useMemo, useCallback, useDeferredValue, memo,} from "react";
+import { cn } from "../../utils/cn";
+import { RequestError, RouteLoading } from "../../utils/RouteState";
+import StatusPanel from "../ui/StatusPanel";
+import { Button } from "../ui/shadcn/button";
+import { Card } from "../ui/shadcn/card";
+import { Input } from "../ui/shadcn/input";
+import { NativeSelect } from "../ui/shadcn/native-select";
 
-const LoadingSkeleton = memo(function LoadingSkeleton({ rows = 7 }) {
+const scope = ["vehicles", "assignments"];
+const itemKey = (item) => `${item.kod}:${item.pozice}`;
+const partNumber = (item) => item.cislo_dilu || `#${item.kod}`;
+const position = (item) => item.pozice_nazev || `#${item.pozice}`;
+
+function CategoryPicker({ fields, active, values, onSelect, t }) {
+  const title = t("setup_board.category");
   return (
-    <div className="flex flex-col gap-2">
-      {Array.from({ length: rows }).map((_, i) => (
-        <div key={i} className="h-9 rounded-md bg-gray-100 animate-pulse" />
-      ))}
-    </div>
+    <>
+      <NativeSelect wrapperClassName="w-full lg:hidden" aria-label={title} value={active} onChange={(event) => onSelect(event.target.value)}>
+        {fields.map(({ key }) => {
+          const count = values[key].changes.length;
+          return <option key={key} value={key}>{t(key)}{count ? ` (${count})` : ""}</option>;
+        })}
+      </NativeSelect>
+      <Card role="group" aria-label={title} className="hidden shrink-0 grid-cols-7 divide-x divide-gray-200 overflow-hidden lg:grid">
+        {fields.map(({ key, icon }) => {
+          const count = values[key].changes.length;
+          return (
+            <button type="button" key={key} aria-pressed={key === active} onClick={() => onSelect(key)}
+              className="relative flex cursor-pointer flex-col items-center gap-1 px-2 py-2.5 text-sm font-medium hover:bg-gray-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand aria-pressed:bg-red-50 aria-pressed:text-red-800 aria-pressed:shadow-[inset_0_-3px_var(--color-brand)]">
+              <img src={`/icons/${icon}.svg`} alt="" className="size-7 object-contain" />
+              {t(key)}
+              {count > 0 && <span className="absolute top-2 right-2 rounded-full bg-brand px-1.5 text-xs font-semibold text-white">{count}</span>}
+            </button>
+          );
+        })}
+      </Card>
+    </>
   );
-});
-
-const VirtualList = memo(function VirtualList({
-  items,
-  height = 320,
-  rowHeight = 48,
-  emptyContent,
-  renderRow,
-  getKey = (item, idx) => item?.__key ?? idx,
-}) {
-  const [scrollTop, setScrollTop] = useState(0);
-
-  const onScroll = useCallback((e) => {
-    setScrollTop(e.currentTarget.scrollTop);
-  }, []);
-
-  const total = items.length;
-  const visibleCount = Math.ceil(height / rowHeight);
-  const overscan = 4;
-
-  const start = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan);
-  const end = Math.min(total, start + visibleCount + overscan * 2);
-
-  const padTop = start * rowHeight;
-  const padBottom = Math.max(0, (total - end) * rowHeight);
-
-  return (
-    <div
-      onScroll={onScroll}
-      className="border border-gray-200 rounded-xl bg-white shadow-sm overflow-y-scroll"
-      style={{ height, scrollbarGutter: "stable both-edges" }}
-    >
-      <div className="p-4">
-        {total === 0 ? (
-          emptyContent
-        ) : (
-          <>
-            {padTop > 0 && <div style={{ height: padTop }} />}
-            {items.slice(start, end).map((item, idx) => (
-              <div
-                key={getKey(item, start + idx)}
-                style={{ height: rowHeight }}
-                className="flex items-center"
-              >
-                {renderRow(item)}
-              </div>
-            ))}
-            {padBottom > 0 && <div style={{ height: padBottom }} />}
-          </>
-        )}
-      </div>
-    </div>
-  );
-});
-
-const Column = memo(function Column({
-  title,
-  filterValue,
-  onFilterChange,
-  disabled,
-  countText,
-  children,
-  t,
-  dotColor = "bg-gray-300",
-}) {
-  return (
-    <div className="flex-1 min-w-[280px]">
-      {/* Title and Count Row */}
-      <div className="flex items-center justify-between gap-2 mb-2">
-        <div className="font-bold text-gray-800 flex items-center gap-2 min-w-0">
-          <div className={`h-2 w-2 rounded-full ${dotColor} shrink-0`} />
-          <span className="truncate">{title}</span>
-        </div>
-        <span className="text-xs font-semibold text-gray-500 tabular-nums shrink-0">
-          {countText}
-        </span>
-      </div>
-
-      {/* Filter Field */}
-      <div className="relative w-full mb-2">
-        <Input
-          type="text"
-          value={filterValue}
-          placeholder={t("Filtrovat")}
-          onChange={(e) => onFilterChange(e.target.value)}
-          disabled={disabled}
-          className="w-full px-2 py-1 pr-7 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-gray-500 disabled:bg-gray-100 disabled:text-gray-500"
-        />
-        <Button variant="outline" size="sm"
-          type="button"
-          onClick={() => onFilterChange("")}
-          disabled={disabled || !filterValue}
-          className={`absolute right-1 top-1/2 -translate-y-1/2 h-5 w-5 rounded 
-            text-gray-500 hover:text-gray-800 hover:bg-gray-100 transition
-            ${filterValue && !disabled ? "opacity-100" : "opacity-0 pointer-events-none"}`}
-          aria-label={t("Vymazat filtr")}
-        >
-          ×
-        </Button>
-      </div>
-
-      {children}
-    </div>
-  );
-});
-
-const ItemRow = memo(function ItemRow({
-  itemText,
-  title,
-  mode,
-  action,
-  disabled,
-  onClick,
-  buttonLabel,
-}) {
-  const base =
-    "group w-full h-10 flex items-center justify-between gap-2 px-3 rounded-lg border text-left transition-colors select-none";
-
-  const textCls = "text-sm font-medium text-gray-900 truncate leading-snug pr-2 min-w-0";
-
-  const btnBase =
-    "h-8 text-xs font-semibold rounded-md shadow-sm transition-colors cursor-pointer flex items-center justify-center";
-
-  const hover = disabled
-    ? ""
-    : mode === "assigned"
-    ? "hover:bg-red-50 hover:border-red-200"
-    : mode === "available"
-    ? "hover:bg-green-50 hover:border-green-200"
-    : "hover:bg-blue-50 hover:border-blue-200";
-
-  const rowTone =
-    action === "added"
-      ? "bg-green-50 text-green-800 border-green-200"
-      : action === "removed"
-      ? "bg-red-50 text-red-800 border-red-200"
-      : "border-gray-200 bg-gray-50";
-
-  const btnWidth = mode === "changes" ? "min-w-[88px] px-2" : "w-10";
-
-  const btnTone =
-    mode === "assigned"
-      ? "bg-white text-red-700 border border-red-300 hover:bg-red-50"
-      : mode === "available"
-      ? "bg-white text-green-700 border border-green-300 hover:bg-green-50"
-      : "bg-white text-gray-800 border border-gray-300 hover:bg-gray-50";
-
-  const changeBtnTone =
-    action === "removed"
-      ? "bg-white text-red-700 border border-red-300 hover:bg-red-50"
-      : action === "added"
-      ? "bg-white text-green-700 border border-green-300 hover:bg-green-50"
-      : btnTone;
-
-  return (
-    <div className={`${base} ${rowTone} ${hover}`} title={title || ""}>
-      <span className={textCls}>{itemText}</span>
-
-      <Button variant="outline" size="sm"
-        type="button"
-        onClick={onClick}
-        disabled={disabled}
-        className={`${btnBase} ${btnWidth} ${
-          mode === "changes" ? changeBtnTone : btnTone
-        } ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
-      >
-        {buttonLabel}
-      </Button>
-    </div>
-  );
-});
-
-// Read both assignment lists while keeping their editable draft local to the board.
-async function readAssignmentBoard(path, { params, token, signal }) {
-  const options = { token, signal };
-  const [assigned, available] = await Promise.all([
-    readCatalogCollection(params.assigned, options),
-    readCatalogCollection(path, options),
-  ]);
-  return { assigned, available, changes: [] };
 }
 
-/* =========================
-   SetupBoard component
-   ========================= */
-
-const SetupBoard = memo(function SetupBoard({
-  col,
-  value,
-  t,
-  disabled,
-  onChange,
-  onBlur,
-  rowData,
-}) {
-  const normalizeBoard = useCallback(
-    (board) => ({
-      assigned: Array.isArray(board?.assigned) ? board.assigned : [],
-      changes: Array.isArray(board?.changes) ? board.changes : [],
-      available: Array.isArray(board?.available) ? board.available : [],
-    }),
-    []
+function ProductRow({ item, action, assigned, onToggle, t }) {
+  const removed = action === "removed";
+  const Icon = action ? Undo2 : assigned ? Minus : Plus;
+  const label = t(action ? "setup_board.undo" : assigned ? "setup_board.remove" : "setup_board.add");
+  return (
+    <li className={cn("flex items-center gap-2 px-3 py-2 text-sm sm:px-4", action && (removed ? "bg-red-50" : "bg-green-50"))}>
+      <div className="min-w-0 flex-1 wrap-anywhere">
+        <p className="font-semibold text-gray-950">{partNumber(item)}</p>
+        <p className="text-xs leading-5 text-gray-600">{position(item)}</p>
+      </div>
+      {action && (
+        <span className={cn("text-xs font-semibold", removed ? "text-red-800" : "text-green-800")}>
+          {t(`setup_board.${action}`)}
+        </span>
+      )}
+      {onToggle && (
+        <Button size="sm" variant={action || assigned ? "ghost" : "outline"} className="gap-1.5 px-2"
+          aria-label={`${label} ${partNumber(item)} · ${position(item)}`} onClick={() => onToggle(item)}>
+          <Icon aria-hidden="true" />
+          <span className={action ? "sr-only sm:not-sr-only" : undefined}>{label}</span>
+        </Button>
+      )}
+    </li>
   );
+}
 
-  const rowId = rowData?.kod ?? rowData?.id;
-  const query = useAdminCatalogRead(rowId ? catalogApi(`vozidla/sortiment/available/${rowId}/type/${col.key}/`) : null, {
-    params: { assigned: catalogApi(`vozidla/sortiment/assaigned/${rowId}/type/${col.key}/`) },
-    scope: ["vehicles", "assignments"],
-    read: readAssignmentBoard,
-    staleTime: 0,
+function ProductList({ assigned = false, hidden, items, count, filter, onFilter, query, pending, changes, onToggle, t, children }) {
+  const title = t(assigned ? "setup_board.assigned" : "setup_board.available");
+  const Icon = assigned ? CarFront : Boxes;
+  const loading = query.isPending || pending;
+  return (
+    <Card role="region" aria-label={title} className={cn("min-h-0 flex-col overflow-hidden md:flex", hidden ? "hidden" : "flex")}>
+      <div className="space-y-3 border-b border-gray-200 p-3 sm:p-4">
+        <h3 className="hidden items-center gap-2 text-sm font-semibold text-gray-950 md:flex">
+          <Icon className="size-4 text-red-700" aria-hidden="true" />
+          {title}
+          {!loading && !query.isError && <span className="rounded-md bg-gray-100 px-2 py-0.5 text-xs tabular-nums text-gray-700">{count}</span>}
+        </h3>
+        <div className="relative">
+          <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-gray-500" />
+          <Input className={filter ? "px-9" : "pl-9"} placeholder={t("setup_board.search")} aria-label={`${title} · ${t("setup_board.search")}`}
+            maxLength={255} value={filter} onChange={(event) => onFilter(event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} />
+          {filter && (
+            <Button size="icon-sm" variant="ghost" className="absolute top-0.5 right-0.5" aria-label={t("clear_search")} onClick={() => onFilter("")}>
+              <X aria-hidden="true" />
+            </Button>
+          )}
+        </div>
+      </div>
+      <div key={`${filter}:${query.data?.page ?? ""}`} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-busy={loading}>
+        {loading ? <RouteLoading /> : query.isError ? (
+          <RequestError message={t("error.loading_failed")} retryLabel={t("error.retry")} onRetry={() => query.refetch()} />
+        ) : items.length ? (
+          <ul className="divide-y divide-gray-100">
+            {items.map((item) => (
+              <ProductRow key={itemKey(item)} item={item} assigned={assigned} action={changes.get(itemKey(item))}
+                onToggle={onToggle} t={t} />
+            ))}
+          </ul>
+        ) : (
+          <StatusPanel centered icon={filter ? SearchX : Icon} className="min-h-40"
+            title={t(filter ? "datagrid.no_results_found" : assigned ? "setup_board.no_assigned" : "setup_board.no_available")} />
+        )}
+      </div>
+      {!loading && !query.isError && children}
+    </Card>
+  );
+}
+
+function CategoryProducts({ vehicleId, category, changes, onChange, showAssigned, setShowAssigned, t }) {
+  const [filter, setFilter] = useState("");
+  const [assignedFilter, setAssignedFilter] = useState("");
+  const [{ search, page }, setParams] = useState({ search: "", page: 1 });
+  const term = filter.trim();
+  useEffect(() => {
+    if (term === search) return;
+    const timer = setTimeout(() => setParams({ search: term, page: 1 }), term ? 200 : 0);
+    return () => clearTimeout(timer);
+  }, [term, search]);
+
+  const path = (list) => catalogApi(`vozidla/sortiment/${list}/${vehicleId}/type/${category}/`);
+  const available = useAdminCatalogRead(path("available"), {
+    scope, read: readCatalogPage, params: { page, page_size: 25, search },
   });
-  const boardLoading = query.isPending;
-  const touchedRef = useRef(false);
-  const [draft, setDraft] = useState(null);
-
-  const [filters, setFilters] = useState({
-    assigned: "",
-    changes: "",
-    available: "",
-  });
-
-  const deferredFilters = {
-    assigned: useDeferredValue(filters.assigned),
-    changes: useDeferredValue(filters.changes),
-    available: useDeferredValue(filters.available),
+  const assigned = useAdminCatalogRead(path("assaigned"), { scope, read: readCatalogCollection });
+  const pages = available.data?.total_pages ?? 0;
+  // A part can be fitted in several positions. Keep the draft independent of the current search page.
+  const actions = new Map(changes.map((item) => [itemKey(item), item.action]));
+  const additions = changes.filter((item) => item.action === "added");
+  const current = [...additions, ...(assigned.data ?? []).filter((item) => actions.get(itemKey(item)) !== "added")];
+  const assignedCount = current.filter((item) => actions.get(itemKey(item)) !== "removed").length;
+  const needle = assignedFilter.trim().toLowerCase();
+  const matches = current.filter((item) => `${partNumber(item)} ${position(item)}`.toLowerCase().includes(needle));
+  const toggle = (item, action) => {
+    const key = itemKey(item);
+    const next = actions.has(key)
+      ? changes.filter((change) => itemKey(change) !== key)
+      : [...changes, { ...item, action }];
+    onChange(category, { changes: next });
   };
 
-  const enrichItems = useCallback((items, prefix) => {
-    const seen = new Map();
-
-    return (items || []).map((raw, idx) => {
-      const label = raw.cislo_dilu ? [raw.cislo_dilu, raw.pozice_nazev].filter(Boolean).join(" - ")
-        : raw.sortiment || raw.label || raw.name || raw.id || "";
-      const base =
-        `${raw.kod ?? raw.id ?? ""}|${raw.pozice ?? ""}|${label}`.trim() ||
-        `${prefix}|${idx}`;
-
-      const count = seen.get(base) || 0;
-      seen.set(base, count + 1);
-
-      const key = count ? `${base}#${count}` : base;
-
-      return {
-        ...raw,
-        label,
-        sortiment: label,
-        __key: raw.__key || key,
-        __search: (raw.__search || label).toString().toLowerCase(),
-      };
-    });
-  }, []);
-
-  const enrichBoard = useCallback(
-    (b) => ({
-      assigned: enrichItems(b.assigned, "assigned"),
-      changes: enrichItems(b.changes, "changes"),
-      available: enrichItems(b.available, "available"),
-    }),
-    [enrichItems]
-  );
-
-  const boardData = useMemo(() => draft ?? enrichBoard(normalizeBoard(query.data ?? value)), [draft, enrichBoard, normalizeBoard, query.data, value]);
-
-  const labels = useMemo(
-    () => ({
-      assigned: col.boardLabels?.assigned
-        ? t(col.boardLabels.assigned)
-        : t("setup_board.assigned"),
-      changes: col.boardLabels?.changes
-        ? t(col.boardLabels.changes)
-        : t("setup_board.changes"),
-      available: col.boardLabels?.available
-        ? t(col.boardLabels.available)
-        : t("setup_board.available"),
-    }),
-    [col.boardLabels, t]
-  );
-
-  const removeByKey = useCallback((arr, k) => arr.filter((x) => x.__key !== k), []);
-
-  const markTouchedOnce = useCallback(() => {
-    if (touchedRef.current) return;
-    touchedRef.current = true;
-    queueMicrotask(() => onBlur(col.key));
-  }, [onBlur, col.key]);
-
-  const updateBoard = useCallback(
-    (next) => {
-      if (disabled) return;
-
-      const enriched = enrichBoard(next);
-      setDraft(enriched);
-      onChange(col.key, enriched);
-
-      markTouchedOnce();
-    },
-    [disabled, enrichBoard, onChange, col.key, markTouchedOnce]
-  );
-
-  const handleRemoveFromAssigned = useCallback(
-    (item) => {
-      if (disabled) return;
-      const k = item.__key;
-
-      updateBoard({
-        assigned: removeByKey(boardData.assigned, k),
-        available: removeByKey(boardData.available, k),
-        changes: [...boardData.changes, { ...item, action: "removed", __key: `${k}|removed` }],
-      });
-    },
-    [disabled, boardData, removeByKey, updateBoard]
-  );
-
-  const handleAddFromAvailable = useCallback(
-    (item) => {
-      if (disabled) return;
-      const k = item.__key;
-
-      updateBoard({
-        assigned: removeByKey(boardData.assigned, k),
-        available: removeByKey(boardData.available, k),
-        changes: [...boardData.changes, { ...item, action: "added", __key: `${k}|added` }],
-      });
-    },
-    [disabled, boardData, removeByKey, updateBoard]
-  );
-
-  const handleChangeRemoval = useCallback(
-    (change) => {
-      if (disabled) return;
-
-      const nextChanges = removeByKey(boardData.changes, change.__key);
-
-      let nextAssigned = boardData.assigned;
-      let nextAvailable = boardData.available;
-
-      if (change.action === "added") {
-        nextAvailable = [
-          ...boardData.available,
-          { ...change, __key: change.__key.replace("|added", ""), action: undefined },
-        ];
-      }
-      if (change.action === "removed") {
-        nextAssigned = [
-          ...boardData.assigned,
-          { ...change, __key: change.__key.replace("|removed", ""), action: undefined },
-        ];
-      }
-
-      updateBoard({ assigned: nextAssigned, changes: nextChanges, available: nextAvailable });
-    },
-    [disabled, boardData, removeByKey, updateBoard]
-  );
-
-  const filterList = useCallback((items, needle) => {
-    const n = (needle || "").trim().toLowerCase();
-    if (!n) return items;
-    return items.filter((x) => (x.__search || "").includes(n));
-  }, []);
-
-  const filteredAssigned = useMemo(
-    () => filterList(boardData.assigned, deferredFilters.assigned),
-    [boardData.assigned, deferredFilters.assigned, filterList]
-  );
-  const filteredChanges = useMemo(
-    () => filterList(boardData.changes, deferredFilters.changes),
-    [boardData.changes, deferredFilters.changes, filterList]
-  );
-  const filteredAvailable = useMemo(
-    () => filterList(boardData.available, deferredFilters.available),
-    [boardData.available, deferredFilters.available, filterList]
-  );
-
-  const renderAssignedRow = useCallback(
-    (item) => (
-      <ItemRow
-        itemText={item.sortiment || item.label || item.name || item.id || ""}
-        title={item.label || item.sortiment || ""}
-        mode="assigned"
-        disabled={disabled}
-        buttonLabel="−"
-        onClick={() => handleRemoveFromAssigned(item)}
-      />
-    ),
-    [disabled, handleRemoveFromAssigned]
-  );
-
-  const renderChangeRow = useCallback(
-    (change) => (
-      <ItemRow
-        itemText={change.sortiment || change.label || change.name || change.id || ""}
-        title={change.label || change.sortiment || ""}
-        mode="changes"
-        action={change.action}
-        disabled={disabled}
-        buttonLabel={t("Odebrat")}
-        onClick={() => handleChangeRemoval(change)}
-      />
-    ),
-    [disabled, handleChangeRemoval, t]
-  );
-
-  const renderAvailableRow = useCallback(
-    (item) => (
-      <ItemRow
-        itemText={item.sortiment || item.label || item.name || item.id || ""}
-        title={item.label || item.sortiment || ""}
-        mode="available"
-        disabled={disabled}
-        buttonLabel="+"
-        onClick={() => handleAddFromAvailable(item)}
-      />
-    ),
-    [disabled, handleAddFromAvailable]
-  );
-
   return (
-    <div className="flex flex-col gap-3 w-full">
-      {/* Board error - text */}
-      {query.isError && !draft && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-800">
-          {t("error.loading_failed")}
-          <Button size="sm" variant="outline" onClick={() => query.refetch()}>{t("error.retry")}</Button>
+    <>
+      <div className="grid shrink-0 grid-cols-2 gap-1 rounded-lg bg-gray-200 p-1 md:hidden">
+        {[false, true].map((isAssigned) => (
+          <Button key={String(isAssigned)} variant="ghost" size="sm" aria-pressed={showAssigned === isAssigned}
+            className="gap-1 px-1 aria-pressed:bg-white aria-pressed:text-red-800 aria-pressed:shadow-sm"
+            onClick={() => setShowAssigned(isAssigned)}>
+            {t(isAssigned ? "setup_board.assigned" : "setup_board.available")}
+            <span className="text-xs tabular-nums">{isAssigned ? assigned.data && assignedCount : available.data?.count}</span>
+          </Button>
+        ))}
+      </div>
+      <div className="grid min-h-56 flex-1 sm:min-h-72 grid-rows-1 gap-4 md:grid-cols-2">
+        <ProductList hidden={showAssigned} items={available.data?.data ?? []} count={available.data?.count} query={available}
+          filter={filter} onFilter={setFilter} pending={term !== search} changes={actions} onToggle={(item) => toggle(item, "added")} t={t}>
+          {pages > 1 && (
+            <nav aria-label={t("datagrid.pagination")} className="flex items-center justify-between border-t border-gray-200 bg-gray-50 px-3 py-1.5">
+              <Button variant="outline" size="icon-sm" aria-label={t("datagrid.previous_page")} disabled={page === 1} onClick={() => setParams({ search, page: page - 1 })}>
+                <ChevronLeft />
+              </Button>
+              <span className="text-sm tabular-nums text-gray-700">{page} / {pages}</span>
+              <Button variant="outline" size="icon-sm" aria-label={t("datagrid.next_page")} disabled={page === pages} onClick={() => setParams({ search, page: page + 1 })}>
+                <ChevronRight />
+              </Button>
+            </nav>
+          )}
+        </ProductList>
+        <ProductList assigned hidden={!showAssigned} items={matches} count={assignedCount} query={assigned}
+          filter={assignedFilter} onFilter={setAssignedFilter} changes={actions} onToggle={(item) => toggle(item, "removed")} t={t} />
+      </div>
+    </>
+  );
+}
+
+export default function SetupBoard({ fields, vehicleId, values, onChange, reviewing, t }) {
+  const [active, setActive] = useState(fields[0].key);
+  const [showAssigned, setShowAssigned] = useState(false);
+  return (
+    <>
+      <div className={cn("min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain bg-gray-50 p-3 sm:gap-4 sm:px-6 sm:py-5", reviewing ? "hidden" : "flex")}>
+        <CategoryPicker fields={fields} active={active} values={values} onSelect={setActive} t={t} />
+        <CategoryProducts key={active} vehicleId={vehicleId} category={active} changes={values[active].changes}
+          showAssigned={showAssigned} setShowAssigned={setShowAssigned} onChange={onChange} t={t} />
+      </div>
+      {reviewing && (
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-gray-50 p-4 sm:px-6 sm:py-5">
+          <h3 className="font-semibold text-gray-950">{t("setup_board.review")}</h3>
+          {fields.map(({ key, icon }) => {
+            const { changes } = values[key];
+            if (!changes.length) return null;
+            return (
+              <Card key={key} className="overflow-hidden">
+                <h4 className="flex items-center gap-2 border-b border-gray-200 px-4 py-3 text-sm font-semibold">
+                  <img src={`/icons/${icon}.svg`} alt="" className="size-5 object-contain" />{t(key)}
+                </h4>
+                <ul className="divide-y divide-gray-100">
+                  {changes.map((item) => <ProductRow key={itemKey(item)} item={item} action={item.action} t={t} />)}
+                </ul>
+              </Card>
+            );
+          })}
         </div>
       )}
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-        <Column
-          title={labels.assigned}
-          t={t}
-          disabled={disabled}
-          filterValue={filters.assigned}
-          onFilterChange={(v) => setFilters((p) => ({ ...p, assigned: v }))}
-          countText={`(${filteredAssigned.length}/${boardData.assigned.length})`}
-          dotColor="bg-gray-500"
-        >
-          <VirtualList
-            items={filteredAssigned}
-            getKey={(item) => item.__key}
-            emptyContent={
-              boardLoading ? (
-                <LoadingSkeleton />
-              ) : (
-                <span className="text-sm text-gray-500">{t("Žádné přiřazené záznamy")}</span>
-              )
-            }
-            renderRow={renderAssignedRow}
-          />
-        </Column>
-
-        <Column
-          title={labels.changes}
-          t={t}
-          disabled={disabled}
-          filterValue={filters.changes}
-          onFilterChange={(v) => setFilters((p) => ({ ...p, changes: v }))}
-          countText={`(${filteredChanges.length}/${boardData.changes.length})`}
-          dotColor="bg-blue-500"
-        >
-          <VirtualList
-            items={filteredChanges}
-            getKey={(item) => item.__key}
-            emptyContent={<span className="text-sm text-gray-500">{t("Žádné změny")}</span>}
-            renderRow={renderChangeRow}
-          />
-        </Column>
-
-        <Column
-          title={labels.available}
-          t={t}
-          disabled={disabled}
-          filterValue={filters.available}
-          onFilterChange={(v) => setFilters((p) => ({ ...p, available: v }))}
-          countText={`(${filteredAvailable.length}/${boardData.available.length})`}
-          dotColor="bg-green-600"
-        >
-          <VirtualList
-            items={filteredAvailable}
-            getKey={(item) => item.__key}
-            emptyContent={
-              boardLoading ? (
-                <LoadingSkeleton />
-              ) : (
-                <span className="text-sm text-gray-500">{t("Žádné dostupné záznamy")}</span>
-              )
-            }
-            renderRow={renderAvailableRow}
-          />
-        </Column>
-      </div>
-    </div>
+    </>
   );
-});
-
-export default SetupBoard;
+}

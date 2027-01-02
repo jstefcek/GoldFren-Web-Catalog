@@ -7,17 +7,9 @@ const generateFilename = (file, componentId) => {
   return `${componentId}.${ext}`;
 };
 
-// Helper function to normalize board data structure
-const normalizeBoard = (board) => ({
-  assigned: Array.isArray(board?.assigned) ? board.assigned : [],
-  changes: Array.isArray(board?.changes) ? board.changes : [],
-  available: Array.isArray(board?.available) ? board.available : [],
-});
-
 // Helper function to transform board data into INS/DEL operations
 const transformBoardToOperations = (board) => {
-  const normalized = normalizeBoard(board);
-  const changes = normalized.changes || [];
+  const changes = board?.changes ?? [];
 
   // INS: items with action === "added" (user added from available)
   const INS = changes
