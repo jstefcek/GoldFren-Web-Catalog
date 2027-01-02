@@ -5,12 +5,12 @@
 Run from the repository root.
 
 ```sh
-docker compose --env-file .env.dev -f docker-compose.dev.yaml up
+docker compose up -d --build
 ```
 
-[docker-compose.dev.yaml](../docker-compose.dev.yaml) starts MySQL on a private network, runs migrations, and loads the repository dataset once. Open [http://localhost](http://localhost). Nginx and Vite bind to loopback. Development serves the local `Backend/GoldFren_Media` tree if present.
+Docker Compose starts MySQL on a private network, runs migrations, and loads the repository dataset once. Open [http://localhost](http://localhost). Nginx and Vite bind to loopback. Development serves the local `Backend/GoldFren_Media` tree if present. [docker-compose.yaml](../docker-compose.yaml)
 
-A local `.env.dev` is optional. Omit `--env-file .env.dev` when using defaults. See [the example](../.env.example) for settings. Development defaults apply to its own MySQL volume only. If that volume was initialized with custom passwords, set the corresponding `GOLDFREN_DEV_MYSQL_<ROLE>_PASSWORD` variables to those values. Set `GOLDFREN_WEB_PORT` when port 80 is already in use.
+A local `.env` is optional. If you previously used `.env.dev`, copy those settings to your development `.env` to keep any custom passwords, volume names and ports. If the MySQL volume was initialized with custom passwords, set the corresponding `GOLDFREN_DEV_MYSQL_<ROLE>_PASSWORD` variables to those values. Set `GOLDFREN_WEB_PORT` when port 80 is already in use. [.env.example](../.env.example)
 
 Production uses `docker compose -f docker-compose.prod.yaml` with the repository-root `.env` file with BuildKit enabled. Compose builds the Django admin assets from the backend image and packages them with the React build and server configuration in the Nginx image. Rebuild Nginx when its configuration, Vite settings, or Django static dependencies change. Leave `VITE_API_URL` empty to use the site's HTTPS origin. Both files default to project name `goldfren`. Give the rehearsal a unique project name and use an isolated host or override both published ports. Keep the existing deployment and its volumes available for rollback.
 

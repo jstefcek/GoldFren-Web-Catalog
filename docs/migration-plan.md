@@ -49,13 +49,13 @@ The original estimate of **29–55 developer days** covers phases 0–12. Apply 
 
 | Environment | Compose file | Environment file |
 | --- | --- | --- |
-| Development | [docker-compose.dev.yaml](../docker-compose.dev.yaml) | `.env.dev` (optional with local defaults) |
+| Development | [docker-compose.yaml](../docker-compose.yaml) | `.env` (optional with local defaults) |
 | Production | [docker-compose.prod.yaml](../docker-compose.prod.yaml) | `.env` |
 
 Both Compose files use project name `goldfren`. Use a unique project name and fresh volumes for the rehearsal. Production Compose publishes ports 80 and 443. Use an isolated host or override those bindings with free ports when rehearsing alongside the existing deployment. [.env.example](../.env.example) lists the settings.
 
 ```sh
-docker compose --env-file .env.dev -f docker-compose.dev.yaml up
+docker compose up -d --build
 docker compose -f docker-compose.prod.yaml config --quiet
 ```
 
@@ -127,7 +127,7 @@ The [MySQL initializer](../Docker/mysql/01-goldfren.sh) provisions databases, gr
 - [x] Configure `default` and `catalog` in [Django settings](../Backend/goldfren/settings.py). Introduce migration-enabled `Accounts` and `Catalog` apps and review the current `GoldFrenAPI` migration exclusion.
 - [x] Implement and test Django database routing. Keep authentication, content types, admin and sessions together. Route catalog schema changes exclusively to `catalog`, including operations without a model name.
 - [x] Use Django's built-in migrations for core tables, `RunSQL` for catalog DDL and views, and `RunPython` or `RunSQL` for versioned data changes. Keep referenced SQL files immutable after release.
-- [x] Add a one-shot `goldfren_migration` service using the backend image in [development](../docker-compose.dev.yaml) and [production](../docker-compose.prod.yaml). Give only the job migration credentials.
+- [x] Add a one-shot `goldfren_migration` service using the backend image in [development](../docker-compose.yaml) and [production](../docker-compose.prod.yaml). Give only the job migration credentials.
 - [x] Run one migration job per deployment after MySQL is ready. Apply migrations per alias, run the selected installation steps, validate schema and data, then exit with a meaningful status.
 - [x] Gate backend startup on successful completion and the selected database route being healthy. Remove duplicate migration execution from the development server startup.
 - [x] Prevent concurrent migration runs. Record applied versions and failures. Give each non-reversible MySQL schema change a tested repair or restore procedure.

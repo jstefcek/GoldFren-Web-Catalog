@@ -29,11 +29,19 @@ This project involves both frontend and backend development, and is built using 
 
 ---
 
-## Database setup
+## Development
 
-Copy `.env.example` to `.env.dev` on a fresh checkout. Run `docker compose --env-file .env.dev -f docker-compose.dev.yaml up -d --build` for local development. Django applies the Accounts and Catalog structure migrations, then `Catalog.0002_catalog_data` installs the repository seed on the first run. Use the [V2.0 database runbook](docs/database-foundation.md) for production setup and cutover.
+Run from the repository root.
 
-Both environments expose Django logs in `./logs`, uploads in `./Backend/GoldFren_Media`, and completed backups in `./backups`. Set alternate host paths in your [Compose environment file](.env.example). For an existing production media volume, follow the [copy instructions](docs/database-foundation.md#clean-development-installation) before upgrading.
+```sh
+docker compose up -d --build
+```
+
+Open [http://localhost](http://localhost). Vite is also available at [http://localhost:3000](http://localhost:3000). On first startup, Django runs the Accounts and Catalog migrations and loads the repository catalog.
+
+The default Compose file works without an environment file. Use a local `.env` for overrides. If you have settings in `.env.dev`, copy them to `.env` in your development checkout if that file does not exist yet. Keep any custom MySQL credentials and `GOLDFREN_DEV_MYSQL_VOLUME` value so Compose can reopen your existing database. [docker-compose.yaml](docker-compose.yaml)
+
+Both environments expose Django logs in `./logs`, uploads in `./Backend/GoldFren_Media`, and completed backups in `./backups`. Set alternate host paths in your Compose environment file. For an existing production media volume, follow the copy instructions before upgrading. [.env.example](.env.example) · [Database runbook](docs/database-foundation.md#clean-development-installation)
 
 ## Fresh production installation
 
@@ -43,19 +51,19 @@ Both environments expose Django logs in `./logs`, uploads in `./Backend/GoldFren
    sh Docker/prepare-production-env.sh you@your-company.com
    ```
 
-   The script creates an owner-readable `.env` with `COMPOSE_FILE=docker-compose.prod.yaml` and four independent secrets. Keep this file across deployments. For a manually prepared `.env`, use the same Compose file setting and fill the production variables in [.env.example](.env.example).
+   The script creates an owner-readable `.env` with `COMPOSE_FILE=docker-compose.prod.yaml` and four independent secrets. Keep this file across deployments. For a manually prepared `.env`, fill the production variables from the example. [.env.example](.env.example)
 2. Point `catalog.goldfren.cz`, `catalog.goldfren.com` and `katalog.goldfren.cz` at this server. Open TCP ports 80 and 443. Set `GOLDFREN_MEDIA_DIR` to the host folder containing your catalog images, or copy them to `Backend/GoldFren_Media/`. Uploaded files are stored separately from Git.
 3. Start the stack and wait for HTTPS and application readiness.
 
    ```sh
-   docker compose up -d --build --wait
+   docker compose -f docker-compose.prod.yaml up -d --build --wait
    ```
 
    Compose migrates both schemas, installs the repository catalog and obtains or reuses the site's TLS certificate. Repeating the command preserves catalog edits and accounts.
 4. Create your first administrator with the interactive password prompt.
 
    ```sh
-   docker compose run --rm goldfren_migration python manage.py provision_superuser YOUR_USERNAME
+   docker compose -f docker-compose.prod.yaml run --rm goldfren_migration python manage.py provision_superuser YOUR_USERNAME
    ```
 
 5. Sign in at `/login` and open **Admin → Users** (`/admin/users`). Create the three company accounts there. Accounts created through this form receive the **Internal** group for catalog editing.
@@ -64,8 +72,10 @@ For later releases, keep the same `.env` and volumes and run:
 
 ```sh
 git pull --ff-only
-docker compose up -d --build --wait
+docker compose -f docker-compose.prod.yaml up -d --build --wait
 ```
+
+If your production settings are already in `.env.prod`, use `docker compose --env-file .env.prod -f docker-compose.prod.yaml up -d --build --wait`. Both Compose files use the `goldfren` project name to reuse their existing volumes. Run development locally and production on the VPS.
 
 ## 🚧 Work in Progress
 
